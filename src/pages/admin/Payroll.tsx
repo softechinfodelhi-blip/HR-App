@@ -6,7 +6,7 @@ import { useAudit, useLockSummary, usePayroll, usePayrollOverview, usePayslip, u
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDays, fmtMoney, fmtMonth, fmtMonthName, fmtNum, fmtTime, monthDays, monthOf, nowLocal, thisMonth } from '../../lib/format';
 import { DayDrawer, PayslipSheet, RequestItem, useScope } from '../../shared';
-import type { PayrollData } from '../../types';
+import type { PayrollData, Settings } from '../../types';
 import { Avatar, Bar, Banner, Button, Card, CountUp, cx, Empty, errText, HoldButton, Icon, Load, MonthPicker, PageTitle, SectionTitle, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
 
 /** In the first days of a month people are closing the previous one, so open that. */
@@ -318,6 +318,23 @@ export function PayslipPage() {
 // =====================================================================
 // Settings (opened from the profile menu)
 // =====================================================================
+/** Office hours for the rules card: one line each when every office agrees, otherwise one line per office. */
+function officeRuleLines(offices: Settings['offices']): [string, string][] {
+  const same = offices.length <= 1 || offices.every(o => o.startTime === offices[0].startTime && o.fullDayHours === offices[0].fullDayHours && o.halfDayHours === offices[0].halfDayHours);
+  if (same) {
+    const o = offices[0] ?? { startTime: '09:00', fullDayHours: 9, halfDayHours: 4.5 };
+    return [
+      ['Office starts', `${fmtTime(o.startTime)}. A first punch after this makes the day a half day.`],
+      ['Full day', `${fmtNum(o.fullDayHours)} hours between the first and last punch.`],
+      ['Half day', `${fmtNum(o.halfDayHours)} hours or more. Under that the day is absent.`],
+    ];
+  }
+  return [
+    ...offices.map(o => [o.name, `Starts ${fmtTime(o.startTime)} · full day ${fmtNum(o.fullDayHours)} h · half day ${fmtNum(o.halfDayHours)} h`] as [string, string]),
+    ['Late and hours', 'A first punch after the office start makes the day a half day. Under the half-day hours the day is absent.'],
+  ];
+}
+
 export function Organisation() {
   const q = useSettings();
   const toast = useToast();
@@ -350,9 +367,7 @@ export function Organisation() {
               <SectionTitle>Rules</SectionTitle>
               <Card className="divide-y divide-mist">
                 {[
-                  ['Office starts', `${fmtTime(s.startTime)}. A first punch after this makes the day a half day.`],
-                  ['Full day', `${s.fullDayHours} hours between the first and last punch.`],
-                  ['Half day', `${s.halfDayHours} hours or more. Under that the day is absent.`],
+                  ...officeRuleLines(s.offices),
                   ['Working week', 'Monday to Saturday. Sundays and the 2nd and 4th Saturday are off.'],
                   ['Leave credit', '1/12 of the yearly quota on the 1st of each month.'],
                   ['Year end', `CL lapses. PL carries over, up to ${s.plCarryMax} days.`],

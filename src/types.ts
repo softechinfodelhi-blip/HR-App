@@ -15,11 +15,12 @@ export interface Settings {
   plCarryMax: number; // 30
   escalateAfterWorkingDays: number; // 2
   leaveYearStart: number; // 1 = January
-  // Office timings, taken from the offices for the rules card.
-  startTime: string; // 09:00
-  fullDayHours: number; // 9
-  halfDayHours: number; // 4.5
+  /** Each office's timings, taken from the offices for the rules card. */
+  offices: (OfficeTimings & { name: string })[];
 }
+
+/** Set per office: when the day starts and how many hours make a full or half day. */
+export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; }
 
 export interface TerminalStatus { id: string; officeId: string; officeName: string; name: string; serial: string; online: boolean; lastSeen: LocalDateTime | null; punchesToday: number; }
 export interface UnregisteredTerminal { serial: string; firstSeen: LocalDateTime; lastSeen: LocalDateTime; requests: number; }
@@ -102,7 +103,7 @@ export interface TodayBoard {
   date: Ymd; time: string; working: boolean; dayLabel: string;
   counts: { total: number; in: number; notIn: number; onLeave: number; waiting: number };
   people: TodayPerson[];
-  offices: { officeId: string; name: string; headcount: number; onTime: number | null; lastMonth: number | null; best: boolean; terminal: TerminalStatus | null }[];
+  offices: (OfficeTimings & { officeId: string; name: string; headcount: number; onTime: number | null; lastMonth: number | null; best: boolean; terminal: TerminalStatus | null })[];
 }
 
 export interface RegisterRow {
@@ -147,8 +148,9 @@ export interface MyHome {
   missing: DayView[]; streak: { current: number; best: number }; badges: Badge[];
   balances: Balances; pending: RequestRow[]; nextHoliday: { date: Ymd; name: string } | null;
   latestPayslip: PayslipListItem | null; month: { present: number; half: number; absent: number; leave: number }; firstDays: boolean;
+  timings: OfficeTimings;
 }
-export interface MyMonth { month: Month; days: DayView[]; totals: { present: number; half: number; absent: number; leave: number; missing: number }; locked: boolean; pendingDates: Ymd[]; }
+export interface MyMonth { month: Month; days: DayView[]; totals: { present: number; half: number; absent: number; leave: number; missing: number }; locked: boolean; pendingDates: Ymd[]; timings: OfficeTimings; }
 export interface LeavePreview { days: number; ok: boolean; message: string | null; balanceAfter: number | null; balance: number | null; }
 export interface CalendarDay { date: Ymd; holiday: string | null; off: boolean; people: { employeeId: string; name: string; type: LeaveType; half: boolean; halfDay?: HalfDay; pending: boolean }[]; }
 export interface SearchHit { type: 'person' | 'date' | 'request' | 'payslip' | 'screen'; label: string; sub: string; to: string; }

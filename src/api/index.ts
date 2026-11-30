@@ -13,7 +13,7 @@ export { ApiError };
 type Scope = string;
 const office = (scope: Scope) => ({ office: scope });
 export interface LeaveInput { type: LeaveType; from: Ymd; to: Ymd; halfDay: HalfDay; }
-type ServerSettings = Omit<Settings, 'startTime' | 'fullDayHours' | 'halfDayHours'>;
+type ServerSettings = Omit<Settings, 'offices'>;
 
 export const api = {
   // =====================================================================
@@ -43,8 +43,7 @@ export const api = {
   /** Organisation settings, with the office timings added for the rules card. */
   async settings(): Promise<Settings> {
     const [s, offices] = await Promise.all([get<ServerSettings>('/settings'), get<OfficeSummary[]>('/offices').catch(() => [])]);
-    const o = offices[0];
-    return { ...s, startTime: o?.startTime ?? '09:00', fullDayHours: o?.fullDayHours ?? 9, halfDayHours: o?.halfDayHours ?? 4.5 };
+    return { ...s, offices: offices.map(o => ({ name: o.name, startTime: o.startTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours })) };
   },
   updateSettings: (patch: Partial<Pick<Settings, 'companyName' | 'defaultClQuota' | 'defaultPlQuota' | 'plCarryMax' | 'escalateAfterWorkingDays'>>) => http<ServerSettings>('PATCH', '/settings', patch),
 
