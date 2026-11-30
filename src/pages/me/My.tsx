@@ -65,8 +65,8 @@ export function MyAttendance() {
                         ))}
                       </div>
                     )}
-                    {pick.status === 'half_late' && <p className="text-slate">The first punch was after 9:00 AM, so the day counts as a half day.</p>}
-                    {pick.status === 'half_short' && <p className="text-slate">A full day needs 9 hours between the first and last punch.</p>}
+                    {pick.status === 'half_late' && <p className="text-slate">The first punch was after {fmtTime(m.timings.startTime)}, so the day counts as a half day.</p>}
+                    {pick.status === 'half_short' && <p className="text-slate">A full day needs {fmtNum(m.timings.fullDayHours)} hours between the first and last punch.</p>}
                     {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded. Ask for a correction so the day can be counted.</p>}
                     {m.pendingDates.includes(pick.date)
                       ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">Your correction request for this day is waiting for a decision.</p>

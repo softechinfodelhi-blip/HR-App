@@ -6,7 +6,7 @@ import { fail } from '../lib/errors';
 import { addMonths, fmtDate, fmtMonth, hhmmOf, isValidYmd, istToUtc, localDateTime, monthDays, monthOf, now, thisMonth, today, ymdFromDb, addDays, type Month, type Ymd } from '../lib/time';
 import { pageOf, parse, skipTake, zListQuery, zMonth, zUuid } from '../lib/validate';
 import { actorOf, officeScope, requireAdmin, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
-import { computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, toView } from '../services/attendance';
+import { computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, timingsOf, timingsSelect, toView } from '../services/attendance';
 import { dayKind, loadCalendar } from '../services/calendar';
 import { terminalStatuses } from '../services/devices';
 import { employeeRow, loadEmployee } from '../services/employees';
@@ -199,10 +199,11 @@ export function insightRoutes(): Router {
     const e = await loadEmployee(prisma, a.employeeId);
     const date = today(); const month = monthOf(date); const prev = addMonths(month, -1);
     const first = `${prev}-01`; const last = monthDays(month).at(-1)!;
-    const [names, span, game, balances, requests, cal, slip] = await Promise.all([
+    const [names, span, game, balances, requests, cal, slip, office] = await Promise.all([
       officeNameMap(prisma), computeDays(prisma, [e], first, last), gamificationFor(prisma, e), balancesOf(prisma, e.id),
       requestRows(prisma, a, { employeeId: e.id, status: 'pending' }), loadCalendar(prisma, e.officeId, date, `${Number(date.slice(0, 4)) + 1}-12-31`),
       prisma.payrollItem.findFirst({ where: { employeeId: e.id, run: { status: 'locked' } }, include: { run: { select: { month: true } } }, orderBy: { run: { month: 'desc' } } }),
+      prisma.office.findUniqueOrThrow({ where: { id: e.officeId }, select: timingsSelect }),
     ]);
     const days = span.get(e.id)!;
     const thisMonthDays = days.filter(d => monthOf(d.date) === month);
@@ -222,6 +223,7 @@ export function insightRoutes(): Router {
       latestPayslip: slip ? { employeeId: e.id, name: slip.employeeName, code: slip.employeeCode, month: slip.run.month, net: Number(slip.netSalary), salary: Number(slip.monthlySalary), unpaidDays: Number(slip.unpaidDays) } : null,
       month: { present: t.present, half: t.half, absent: t.absent, leave: t.leave },
       firstDays: ymdFromDb(e.joiningDate) >= addDays(date, -6),
+      timings: timingsOf(office), // this person's office: start time and hours
     });
   });
 

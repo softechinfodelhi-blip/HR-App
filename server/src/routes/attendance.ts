@@ -6,7 +6,7 @@ import { fail } from '../lib/errors';
 import { dbDate, fmtMonth, hhmmOf, localDateTime, monthDays, monthOf, now, thisMonth, today, ymdFromDb, type Month } from '../lib/time';
 import { parse, zHhmm, zMonth, zUuid, zYmd } from '../lib/validate';
 import { actorOf, officeScope, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
-import { announceDay, computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, toView } from '../services/attendance';
+import { announceDay, computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, timingsOf, timingsSelect, toView } from '../services/attendance';
 import { dayBounds, terminalStatuses } from '../services/devices';
 import { dayKind, loadCalendars } from '../services/calendar';
 import { isLocked } from '../services/locks';
@@ -53,7 +53,7 @@ export function attendanceRoutes(): Router {
       },
       people,
       offices: offices.map(o => ({
-        officeId: o.id, name: o.name, headcount: emps.filter(e => e.officeId === o.id).length,
+        officeId: o.id, name: o.name, headcount: emps.filter(e => e.officeId === o.id).length, ...timingsOf(o),
         onTime: stats.find(s => s.officeId === o.id)?.onTime ?? null, lastMonth: stats.find(s => s.officeId === o.id)?.lastMonth ?? null,
         best: stats.find(s => s.officeId === o.id)?.best ?? false, // office of the month, by last month's on-time rate
         terminal: terminals.find(x => x.officeId === o.id) ?? null,
@@ -138,13 +138,14 @@ export function meRoutes(): Router {
     if (!a.employeeId) fail(403, 'The admin account has no attendance.');
     const month: Month = parse(zMonth.default(thisMonth()), req.query.month);
     const e = await prisma.employee.findUniqueOrThrow({ where: { id: a.employeeId }, select: empSelect });
-    const [names, days, pending, locked] = await Promise.all([
+    const [names, days, pending, locked, office] = await Promise.all([
       officeNameMap(prisma), computeMonth(prisma, [e], month),
       prisma.correctionRequest.findMany({ where: { employeeId: e.id, status: 'pending' }, select: { date: true } }),
       isLocked(prisma, e.officeId, month),
+      prisma.office.findUniqueOrThrow({ where: { id: e.officeId }, select: timingsSelect }),
     ]);
     const list = days.get(e.id)!;
-    res.json({ month, days: list.map(d => toView(d, names)), totals: countDays(list, today()), locked, pendingDates: pending.map(p => ymdFromDb(p.date)) });
+    res.json({ month, days: list.map(d => toView(d, names)), totals: countDays(list, today()), locked, pendingDates: pending.map(p => ymdFromDb(p.date)), timings: timingsOf(office) });
   });
 
   return r;

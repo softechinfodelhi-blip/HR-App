@@ -21,6 +21,10 @@ const toSec = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); re
 const toMin = (hhmm: string | null) => (hhmm === null ? null : toSec(hhmm) / 60);
 export const rulesOf = (o: { startTime: string; fullDayHours: Prisma.Decimal | number; minHalfDayHours: Prisma.Decimal | number }): OfficeRules =>
   ({ startSec: toSec(o.startTime), fullDayMin: Math.round(Number(o.fullDayHours) * 60), halfDayMin: Math.round(Number(o.minHalfDayHours) * 60) });
+/** An office's timings as the screens show them. */
+export const timingsOf = (o: { startTime: string; fullDayHours: Prisma.Decimal | number; minHalfDayHours: Prisma.Decimal | number }) =>
+  ({ startTime: o.startTime, fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours) });
+export const timingsSelect = { startTime: true, fullDayHours: true, minHalfDayHours: true } satisfies Prisma.OfficeSelect;
 
 /** Employees who were employed on at least one day of the span and are not switched off without an end date. */
 export function employedWhere(from: Ymd, to: Ymd): Prisma.EmployeeWhereInput {

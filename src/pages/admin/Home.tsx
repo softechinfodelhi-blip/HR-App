@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useLiveBoard, useMyHome, useQueue, useToday } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { firstName, fmtDateLong, fmtDateTime, fmtTime } from '../../lib/format';
+import { startTimesText } from '../../lib/rules';
 import { dayChip, DayDrawer, RequestItem, useScope } from '../../shared';
 import type { TodayPerson } from '../../types';
 import { Avatar, Banner, Bar, Card, cx, Drawer, Empty, Icon, Load, Ring, SectionTitle, Skeleton, SkeletonRows, Stat, Tag } from '../../ui';
@@ -44,7 +45,11 @@ export default function Home() {
         {b => {
           const notIn = pick('notIn', b.people);
           const late = b.people.filter(p => p.day.status === 'working' && p.day.late);
-          const after9 = b.time > '09:00';
+          // Each office has its own start time. "Late" turns on once every office in view has started.
+          const lastStart = b.offices.reduce((m, o) => (o.startTime > m ? o.startTime : m), '00:00');
+          const afterStart = b.offices.length > 0 && b.time > lastStart;
+          const starts = startTimesText(b.offices);
+          const oneStart = new Set(b.offices.map(o => o.startTime)).size <= 1;
           return (
             <>
               {b.offices.filter(o => o.terminal && !o.terminal.online).map(o => (
@@ -56,14 +61,14 @@ export default function Home() {
 
               <div className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Stat label="In the office" tone="bg-present" value={b.counts.in} hint={`of ${b.counts.total} expected`} onClick={() => setList('in')} />
-                <Stat label="Not in yet" tone={after9 ? 'bg-absent' : 'border-2 border-off'} value={b.counts.notIn} hint={after9 ? 'Past 9:00 AM' : 'Office starts at 9:00 AM'} onClick={() => setList('notIn')} />
+                <Stat label="Not in yet" tone={afterStart ? 'bg-absent' : 'border-2 border-off'} value={b.counts.notIn} hint={afterStart ? (oneStart ? `Past ${starts}` : 'Past start time') : `${oneStart ? 'Office starts' : 'Offices start'} at ${starts}`} onClick={() => setList('notIn')} />
                 <Stat label="On leave" tone="bg-leave" value={b.counts.onLeave} hint="Approved for today" onClick={() => setList('onLeave')} />
                 <Stat label="Waiting for you" tone="bg-ink" value={queue.data?.length ?? b.counts.waiting} hint="Leave and corrections" onClick={() => queueRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
               </div>
 
               <div className="mt-6 grid gap-6 lg:grid-cols-2">
                 <section>
-                  <SectionTitle right={<Link to="/attendance" className="text-[13px] font-medium text-slate hover:text-ink">Open register</Link>}>{after9 ? 'Not in by 9:00 AM' : 'Not in yet'}</SectionTitle>
+                  <SectionTitle right={<Link to="/attendance" className="text-[13px] font-medium text-slate hover:text-ink">Open register</Link>}>{afterStart ? (oneStart ? `Not in by ${starts}` : 'Not in by start time') : 'Not in yet'}</SectionTitle>
                   <Card>
                     {notIn.length === 0 && late.length === 0 ? (
                       <Empty title={b.working ? 'Everyone is in' : 'Day off'} text={b.working ? 'All expected people have punched in on time.' : undefined} />
@@ -110,7 +115,7 @@ export default function Home() {
                     <Ring value={(b.offices[0].onTime ?? 0) / 100} size={104}><span className="font-serif text-2xl font-semibold tnum">{b.offices[0].onTime ?? 0}%</span></Ring>
                     <div className="min-w-0 flex-1 basis-48">
                       <div className="font-semibold">{b.offices[0].name} · {b.offices[0].headcount} people</div>
-                      <p className="mt-1 text-slate">Share of check-ins at or before 9:00 AM. Last month was {b.offices[0].lastMonth ?? 0}%.</p>
+                      <p className="mt-1 text-slate">Share of check-ins at or before {fmtTime(b.offices[0].startTime)}. Last month was {b.offices[0].lastMonth ?? 0}%.</p>
                       <TerminalLine online={b.offices[0].terminal?.online ?? false} />
                     </div>
                     {mine.data && (
@@ -127,7 +132,7 @@ export default function Home() {
                       <div key={o.officeId} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4">
                         <div className="w-60">
                           <div className="flex items-center gap-2 whitespace-nowrap font-semibold">{o.name}{o.best && <Tag tone="brass">Best last month</Tag>}</div>
-                          <div className="text-[13px] text-slate">{o.headcount} people</div>
+                          <div className="text-[13px] text-slate">{o.headcount} people · starts {fmtTime(o.startTime)}</div>
                         </div>
                         <div className="min-w-40 flex-1"><Bar value={(o.onTime ?? 0) / 100} /><div className="mt-1 text-[13px] text-slate">Last month {o.lastMonth ?? 0}%</div></div>
                         <div className="w-16 text-right font-serif text-2xl font-semibold tnum">{o.onTime ?? 0}%</div>
