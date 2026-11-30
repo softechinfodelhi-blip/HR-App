@@ -1,4 +1,5 @@
-// Seed. Always: the admin from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD and the default settings.
+// Seed. Always: the admin from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD, an optional second admin
+// from SEED_ADMIN_EMAIL_2 / SEED_ADMIN_PASSWORD_2, and the default settings.
 // With --demo (never in production): three offices, their heads and 42 employees, all with the password "demo1234".
 // Safe to run again: it only adds what is missing.
 import { prisma } from '../src/db';
@@ -68,16 +69,18 @@ const OFFICES: { name: string; address: string; staff: Row[] }[] = [
 ];
 const emailOf = (name: string) => `${name.toLowerCase().replace(/\s+/g, '.')}@sbm.example`;
 
-async function seedAdmin() {
-  if (!env.SEED_ADMIN_EMAIL || !env.SEED_ADMIN_PASSWORD) {
-    console.log('[seed] SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD is not set: no admin was created.');
+async function seedAdmin(suffix: '' | '_2') {
+  const rawEmail = env[`SEED_ADMIN_EMAIL${suffix}`], password = env[`SEED_ADMIN_PASSWORD${suffix}`];
+  if (!rawEmail || !password) {
+    // The second admin is optional, so its absence is not worth a line.
+    if (!suffix) console.log('[seed] SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD is not set: no admin was created.');
     return;
   }
-  if (env.SEED_ADMIN_PASSWORD.length < 8) throw new Error('SEED_ADMIN_PASSWORD must be at least 8 characters.');
-  const email = env.SEED_ADMIN_EMAIL.trim().toLowerCase();
+  if (password.length < 8) throw new Error(`SEED_ADMIN_PASSWORD${suffix} must be at least 8 characters.`);
+  const email = rawEmail.trim().toLowerCase();
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) { console.log(`[seed] Admin ${email} already exists. Its password was left as it is.`); return; }
-  await prisma.user.create({ data: { email, name: 'Admin', role: 'admin', passwordHash: await hashPassword(env.SEED_ADMIN_PASSWORD) } });
+  await prisma.user.create({ data: { email, name: 'Admin', role: 'admin', passwordHash: await hashPassword(password) } });
   console.log(`[seed] Admin ${email} created.`);
 }
 
@@ -126,7 +129,8 @@ async function seedDemoDevices() {
 
 async function main() {
   await seedSettings();
-  await seedAdmin();
+  await seedAdmin('');
+  await seedAdmin('_2');
   if (process.argv.includes('--demo')) { await seedDemo(); await seedDemoDevices(); }
 }
 

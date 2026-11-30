@@ -223,6 +223,7 @@ Enter that number on the right profile and those punches count for that person.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | for email | Your mail provider's SMTP details. Port 587 or 465. |
 | `MAIL_FROM` | for email | For example `SBM HR <hr@yourcompany.com>`. Must be an address your SMTP account may send from. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | first deploy | The first admin. Created once, never overwritten. |
+| `SEED_ADMIN_EMAIL_2`, `SEED_ADMIN_PASSWORD_2` | optional | A second admin, created the same way. |
 
 Without `SMTP_HOST` in production, emails wait in the `email_outbox` table and are sent once SMTP is
 set. **Invites are emails**, so set SMTP before adding people.

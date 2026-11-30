@@ -21,6 +21,8 @@ const schema = z.object({
   MAIL_FROM: z.string().default('SBM HR <no-reply@localhost>'),
   SEED_ADMIN_EMAIL: optional,
   SEED_ADMIN_PASSWORD: optional,
+  SEED_ADMIN_EMAIL_2: optional,
+  SEED_ADMIN_PASSWORD_2: optional,
 });
 
 const parsed = schema.safeParse(process.env);
