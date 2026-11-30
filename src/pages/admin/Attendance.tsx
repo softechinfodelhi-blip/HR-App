@@ -1,12 +1,14 @@
 // Attendance: the monthly register, correction requests and the biometric terminals.
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { useRecentPunches, useRegister, useRequests, useTerminals, useUnmatchedPunches, useUnregisteredTerminals } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { dowShort, fmtDate, fmtDateTime, fmtMonth, fmtNum, fmtTime, parts, thisMonth, todayYmd } from '../../lib/format';
+import { onTimeUntil } from '../../lib/rules';
 import { DayDrawer, RequestItem, useScope } from '../../shared';
-import type { DayView, RegisterRow, RequestRow, UnregisteredTerminal } from '../../types';
+import type { DayView, RegisterRow, RequestKind, RequestRow, UnregisteredTerminal } from '../../types';
 import { Banner, Button, Card, cx, Drawer, Empty, Field, Icon, Load, MonthPicker, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
 
 // =====================================================================
@@ -23,6 +25,7 @@ function Cell({ d, today }: { d: DayView; today: string }) {
     case 'absent': return <span className={cx(box, ring, 'bg-absent text-white')}>A{corner}</span>;
     case 'missing': return <span className={cx(box, ring, 'border-2 border-absent text-absent')}>M{corner}</span>;
     case 'leave': return <span className={cx(box, ring, 'bg-leave text-white')}>{d.halfLeave ? '½' : d.leaveType === 'UNPAID' ? 'U' : 'L'}{corner}</span>;
+    case 'wfh': return <span className={cx(box, ring, 'border-2 border-present text-present')}>W{corner}</span>;
     case 'off': case 'holiday': return <span className={cx(box, 'bg-mist/70 text-off')}>{d.status === 'holiday' ? '•' : ''}</span>;
     case 'not_in': return <span className={cx(box, ring)}><span className="h-2 w-2 rounded-full border-2 border-off" /></span>;
     default: return <span className={box} />;
@@ -34,6 +37,7 @@ const LEGEND: [string, React.ReactNode][] = [
   ['Absent', <span className="flex h-5 w-5 items-center justify-center rounded bg-absent text-[10px] font-bold text-white">A</span>],
   ['Missing punch', <span className="flex h-5 w-5 items-center justify-center rounded border-2 border-absent text-[10px] font-bold text-absent">M</span>],
   ['Leave (U unpaid)', <span className="flex h-5 w-5 items-center justify-center rounded bg-leave text-[10px] font-bold text-white">L</span>],
+  ['Work from home', <span className="flex h-5 w-5 items-center justify-center rounded border-2 border-present text-[10px] font-bold text-present">W</span>],
   ['Off or holiday', <span className="h-5 w-5 rounded bg-mist" />],
   ['Corrected by hand', <span className="h-1.5 w-1.5 rounded-full bg-brass" />],
 ];
@@ -52,7 +56,7 @@ export function Register() {
     (only === 'all' || (only === 'missing' ? r.totals.missing > 0 : r.totals.half + r.totals.absent + r.totals.missing > 0));
   return (
     <div>
-      <PageTitle title="Attendance register" sub={label} actions={<MonthPicker month={month} onChange={setMonth} max={thisMonth()} />} />
+      <PageTitle title="Attendance register" sub={label} actions={<><GraceTime /><MonthPicker month={month} onChange={setMonth} max={thisMonth()} /></>} />
       <Load q={q} skeleton={<><div className="mb-4 grid grid-cols-5 gap-3">{[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-16 !rounded-xl" />)}</div><SkeletonRows rows={8} /></>}>
         {d => {
           const rows = d.rows.filter(keep);
@@ -115,9 +119,59 @@ export function Register() {
   );
 }
 
+/**
+ * Grace time: minutes after the office start that a first punch still counts as on time. 0 unless someone sets it.
+ * The admin sets it for any office, a head for their own.
+ */
+function GraceTime() {
+  const { scope, offices } = useScope();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const list = offices.filter(o => scope === 'all' || o.id === scope);
+  const [open, setOpen] = useState(false);
+  const [mins, setMins] = useState<Record<string, string>>({});
+  const value = (id: string, saved: number) => mins[id] ?? String(saved);
+  const save = useAction(async () => {
+    for (const o of list) {
+      const v = value(o.id, o.graceMinutes);
+      if (v.trim() === '' || Number(v) === o.graceMinutes) continue;
+      await api.setOfficeGrace(o.id, Number(v));
+    }
+    await qc.invalidateQueries(); // the offices, and every screen that judges lateness
+    setOpen(false); toast.show('Grace time saved.');
+  });
+  if (list.length === 0) return null;
+  return (
+    <>
+      <Button icon="clock" onClick={() => { setMins({}); setOpen(true); }}>{list.length === 1 ? `Grace time: ${list[0].graceMinutes} min` : 'Grace time'}</Button>
+      <Drawer open={open} onClose={() => setOpen(false)} title="Grace time" sub="Minutes after the office start that a punch in still counts as on time."
+        footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" state={save.state} onClick={() => save.run()}>Save</Button></>}>
+        <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.run(); }}>
+          {list.map(o => {
+            const v = value(o.id, o.graceMinutes);
+            const n = Number(v);
+            const ok = v.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 180;
+            return (
+              <Field key={o.id} label={list.length === 1 ? 'Grace time (minutes)' : `${o.name} (minutes)`}
+                error={ok ? undefined : 'Enter whole minutes from 0 to 180.'}
+                hint={`Starts ${fmtTime(o.startTime)}. ${n > 0 ? `A first punch up to ${fmtTime(onTimeUntil({ startTime: o.startTime, graceMinutes: n }))} is on time.` : 'No grace: a first punch after the start is late.'}`}>
+                <input type="number" min={0} max={180} step={1} inputMode="numeric" className={cx('input tnum', !ok && 'invalid')} value={v} onChange={e => setMins({ ...mins, [o.id]: e.target.value })} />
+              </Field>
+            );
+          })}
+          {save.error && <p className="anim-fade-up text-absent" role="alert">{save.error}</p>}
+          <p className="text-[13px] text-slate">A late punch in still makes the day a half day. The grace time applies to every month that is not locked yet.</p>
+          <button type="submit" className="hidden" />
+        </form>
+      </Drawer>
+    </>
+  );
+}
+
 // =====================================================================
-/** Used for both leave requests and attendance corrections. */
-export function RequestsList({ kind, title, sub }: { kind: 'leave' | 'correction'; title: string; sub: string }) {
+const KIND_WORD: Record<RequestKind, string> = { leave: 'leave', correction: 'correction', wfh: 'work from home' };
+/** Used for leave requests, work from home and attendance corrections. */
+export function RequestsList({ kind, title, sub, actions }: { kind: RequestKind; title: string; sub: string; actions?: React.ReactNode }) {
   const { user } = useAuth();
   const { scope, label } = useScope();
   const [tab, setTab] = useState<'pending' | 'decided'>('pending');
@@ -126,11 +180,11 @@ export function RequestsList({ kind, title, sub }: { kind: 'leave' | 'correction
   const reload = () => { pending.reload(); decided.reload(); };
   const q = tab === 'pending' ? pending : decided;
   const body = (rows: RequestRow[]) => rows.length === 0 ? (
-    <Empty title={tab === 'pending' ? 'All caught up' : 'Nothing decided yet'} text={tab === 'pending' ? `No ${kind === 'leave' ? 'leave' : 'correction'} requests are waiting in ${label}.` : undefined} />
+    <Empty title={tab === 'pending' ? 'All caught up' : 'Nothing decided yet'} text={tab === 'pending' ? `No ${KIND_WORD[kind]} requests are waiting in ${label}.` : undefined} />
   ) : <div className="divide-y divide-mist">{rows.map(r => <RequestItem key={r.id} r={r} showOffice={scope === 'all'} onChanged={reload} />)}</div>;
   return (
     <div>
-      <PageTitle title={title} sub={`${label} · ${sub}`} />
+      <PageTitle title={title} sub={`${label} · ${sub}`} actions={actions} />
       <div className="mb-3">
         <Segmented value={tab} onChange={setTab} options={[{ value: 'pending', label: 'Pending', count: pending.data?.length }, { value: 'decided', label: 'Decided', count: decided.data?.length }]} />
       </div>

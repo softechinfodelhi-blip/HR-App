@@ -8,10 +8,10 @@ import { ForgotPassword, Login, SetPassword } from './pages/Login';
 import Home from './pages/admin/Home';
 import { Offices, People, Profile } from './pages/admin/People';
 import { Corrections, Register, Terminals } from './pages/admin/Attendance';
-import { Holidays, LeaveCalendar, LeaveRequests } from './pages/admin/Leave';
+import { Holidays, LeaveCalendar, LeaveRequests, WfhRequests } from './pages/admin/Leave';
 import { AuditLog, Organisation, Payroll, PayslipPage, Payslips } from './pages/admin/Payroll';
 import MyHome from './pages/me/MyHome';
-import { ApplyLeave, Correction, MyAttendance, MyLeave, MyPayslips, MyProfile } from './pages/me/My';
+import { ApplyLeave, ApplyWfh, Correction, MyAttendance, MyLeave, MyPayslips, MyProfile } from './pages/me/My';
 import type { Role } from './types';
 import { Empty, ErrorBox, Spinner, ToastProvider } from './ui';
 
@@ -57,6 +57,7 @@ export function AppRoutes() {
         <Route path="attendance/corrections" element={<Corrections />} />
         <Route path="attendance/terminals" element={<Terminals />} />
         <Route path="leave" element={<LeaveRequests />} />
+        <Route path="leave/wfh" element={<WfhRequests />} />
         <Route path="leave/calendar" element={<LeaveCalendar />} />
         <Route path="leave/holidays" element={<Holidays />} />
         <Route path="payroll" element={<Payroll />} />
@@ -72,6 +73,7 @@ export function AppRoutes() {
         <Route path="correction/:date" element={<Correction />} />
         <Route path="leave" element={<MyLeave />} />
         <Route path="leave/apply" element={<ApplyLeave />} />
+        <Route path="wfh/apply" element={<ApplyWfh />} />
         <Route path="payslips" element={<MyPayslips />} />
         <Route path="payslips/:month" element={<PayslipPage />} />
         <Route path="profile" element={<MyProfile />} />

@@ -19,8 +19,13 @@ export const empSelect = { id: true, name: true, code: true, officeId: true, joi
 
 const toSec = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 3600 + m * 60; };
 const toMin = (hhmm: string | null) => (hhmm === null ? null : toSec(hhmm) / 60);
-export const rulesOf = (o: { startTime: string; fullDayHours: Prisma.Decimal | number; minHalfDayHours: Prisma.Decimal | number }): OfficeRules =>
-  ({ startSec: toSec(o.startTime), fullDayMin: Math.round(Number(o.fullDayHours) * 60), halfDayMin: Math.round(Number(o.minHalfDayHours) * 60) });
+type OfficeHours = { startTime: string; fullDayHours: Prisma.Decimal | number; minHalfDayHours: Prisma.Decimal | number; graceMinutes?: number };
+export const rulesOf = (o: OfficeHours): OfficeRules =>
+  ({ startSec: toSec(o.startTime), graceSec: (o.graceMinutes ?? 0) * 60, fullDayMin: Math.round(Number(o.fullDayHours) * 60), halfDayMin: Math.round(Number(o.minHalfDayHours) * 60) });
+/** An office's timings as the screens show them. */
+export const timingsOf = (o: OfficeHours) =>
+  ({ startTime: o.startTime, fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes ?? 0 });
+export const timingsSelect = { startTime: true, fullDayHours: true, minHalfDayHours: true, graceMinutes: true } satisfies Prisma.OfficeSelect;
 
 /** Employees who were employed on at least one day of the span and are not switched off without an end date. */
 export function employedWhere(from: Ymd, to: Ymd): Prisma.EmployeeWhereInput {
@@ -46,7 +51,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
   const tuids = emps.map(e => e.terminalUserId).filter((x): x is string => !!x);
   const months = [...new Set(dateRange(from, to).map(monthOf))];
 
-  const [offices, calendars, locks, punches, corrections, leaves] = await Promise.all([
+  const [offices, calendars, locks, punches, corrections, leaves, wfhs] = await Promise.all([
     db.office.findMany({ where: { id: { in: officeIds } } }),
     loadCalendars(db, officeIds, from, to),
     opts.ignoreLock ? [] : db.payrollRun.findMany({ where: { officeId: { in: officeIds }, month: { in: months }, status: 'locked' }, select: { officeId: true, month: true } }),
@@ -57,6 +62,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
     // Several corrections may have been approved for one day. The one decided last is the one that counts.
     db.correctionRequest.findMany({ where: { employeeId: { in: empIds }, status: 'approved', date: { gte: dbDate(from), lte: dbDate(to) } }, orderBy: { decidedAt: 'asc' } }),
     db.leaveRequest.findMany({ where: { employeeId: { in: empIds }, status: 'approved', fromDate: { lte: dbDate(to) }, toDate: { gte: dbDate(from) } } }),
+    db.wfhRequest.findMany({ where: { employeeId: { in: empIds }, status: 'approved', fromDate: { lte: dbDate(to) }, toDate: { gte: dbDate(from) } }, select: { employeeId: true, fromDate: true, toDate: true } }),
   ]);
   const rules = new Map(offices.map(o => [o.id, rulesOf(o)]));
   const locked = new Set(locks.map(l => `${l.officeId}|${l.month}`));
@@ -80,6 +86,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
     const days = out.get(e.id)!;
     const joinDate = ymdFromDb(e.joiningDate); const lastWorkingDate = e.lastWorkingDate ? ymdFromDb(e.lastWorkingDate) : null;
     const myLeaves = leaves.filter(l => l.employeeId === e.id);
+    const myWfh = wfhs.filter(x => x.employeeId === e.id).map(x => ({ from: ymdFromDb(x.fromDate), to: ymdFromDb(x.toDate) }));
     for (const date of dateRange(from, to)) {
       if (locked.has(`${e.officeId}|${monthOf(date)}`)) {
         const kept = stored.get(`${e.id}|${date}`);
@@ -95,6 +102,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
         punches: e.terminalUserId ? punchMap.get(`${e.terminalUserId}|${date}`) ?? [] : [],
         correction: c ? { id: c.id, inMin: toMin(c.claimedIn), outMin: toMin(c.claimedOut) } : null,
         leave: l ? { type: l.type, half: l.halfDay } : null,
+        wfh: myWfh.some(x => x.from <= date && date <= x.to),
       }));
     }
   }
@@ -152,7 +160,7 @@ export async function freezeDays(db: Db, days: Map<string, DayResult[]>, from: Y
 
 /**
  * Recomputes and stores one employee's day. Called after a new punch, an approved correction,
- * a leave decision and a holiday or override change. Does nothing in a locked month.
+ * a leave or work from home decision and a holiday or override change. Does nothing in a locked month.
  * Returns the office to tell, or null when nothing was done. Call `announceDay` after the transaction commits.
  */
 export async function recomputeDay(db: Db, employeeId: string, date: Ymd): Promise<{ officeId: string; employeeId: string; date: Ymd } | null> {

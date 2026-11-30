@@ -1,4 +1,4 @@
-// Requests and their decisions: the shared row shape, and attendance corrections. Leave is in leave.ts.
+// Requests and their decisions: the shared row shape, and attendance corrections. Leave is in leave.ts, work from home in wfh.ts.
 import { Prisma, type Db } from '../db';
 import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
@@ -12,16 +12,16 @@ import { type Actor, canManage } from './permissions';
 export const UNDO_MS = 60_000;
 
 export interface RequestRow {
-  id: string; kind: 'leave' | 'correction'; employeeId: string; employeeName: string; employeeCode: string; officeId: string; officeName: string;
+  id: string; kind: 'leave' | 'correction' | 'wfh'; employeeId: string; employeeName: string; employeeCode: string; officeId: string; officeName: string;
   title: string; detail: string; reason: string; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; createdAt: string;
   escalated: boolean; fromHead: boolean; canAct: boolean; decidedByName?: string; decidedAt?: string; comment?: string; dates: Ymd[];
-  /** A correction a manager entered directly, without a request from the employee. */
+  /** A correction or work from home a manager entered directly, without a request from the employee. */
   direct?: boolean;
   /** Present on corrections. */
   inTime?: string | null; outTime?: string | null;
   /** Present on leave. */
   leaveType?: 'CL' | 'PL' | 'UNPAID'; from?: Ymd; to?: Ymd; halfDay?: 'none' | 'first' | 'second'; half?: boolean; days?: number;
-  /** Approved leave this person may cancel. */
+  /** Approved leave or work from home this person may cancel. */
   canCancelApproved?: boolean;
 }
 

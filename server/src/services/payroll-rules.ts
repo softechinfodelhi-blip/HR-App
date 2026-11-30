@@ -28,7 +28,7 @@ export function payrollRow(e: { id: string; name: string; code: string; designat
   let before = 0; let after = 0;
   for (const d of days) {
     switch (d.status) {
-      case 'present': r.present += 1; break;
+      case 'present': case 'wfh': r.present += 1; break; // work from home is a present day
       case 'half_late': case 'half_short': r.half += 1; break;
       case 'absent': r.absent += 1; break;
       case 'missing': r.missing += 1; break;

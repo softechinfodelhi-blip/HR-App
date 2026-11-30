@@ -5,6 +5,7 @@ import { fail } from '../lib/errors';
 import { notify } from '../lib/notify';
 import { dbDate, fmtDate, fmtMonth, now, thisMonth, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
 import { sendInvite } from './invites';
+import { creditEmployee } from './leave';
 import { isLocked } from './locks';
 import { type Actor, type ApiRole, canSeeSalary } from './permissions';
 import { getSettings } from './settings';
@@ -58,7 +59,7 @@ export interface NewEmployee {
   salary: number; effectiveMonth: Month; clQuota?: number; plQuota?: number; terminalUserId?: string; role?: 'employee' | 'head';
 }
 
-/** Adds the person, their login (invited, no password yet), first salary and leave quota, and emails the invite. */
+/** Adds the person, their login (invited, no password yet), first salary, leave quota and the leave earned so far, and emails the invite. */
 export async function createEmployee(db: Db, actor: Actor, input: NewEmployee): Promise<{ employee: EmployeeFull; inviteToken: string }> {
   // A head always adds to their own office, whatever the form says.
   const officeId = actor.role === 'head' ? actor.officeId! : input.officeId;
@@ -92,6 +93,8 @@ export async function createEmployee(db: Db, actor: Actor, input: NewEmployee): 
     include: { user: true },
   });
   if (asHead) await db.office.update({ where: { id: officeId }, data: { headEmployeeId: created.id } });
+  // The balance starts with every monthly share from the joining month to now, instead of waiting for the nightly job.
+  await creditEmployee(db, { id: created.id, joiningDate: created.joiningDate, lastWorkingDate: null }, thisMonth(), today());
 
   const inviteToken = await sendInvite(db, created.user!, created.name);
   await audit(db, actor, {

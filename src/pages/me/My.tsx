@@ -1,10 +1,11 @@
-// Employee screens: my attendance, correction request, my leave, apply for leave, my payslips, my profile.
+// Employee screens: my attendance, correction request, my leave, apply for leave, ask to work from home, my payslips, my profile.
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
 import { useDay, useEmployee, useMyBalances, useMyMonth, useMyPayslips, useMyRequests } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addDays, dow, fmtDate, fmtDateLong, fmtDays, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, parts, todayYmd } from '../../lib/format';
+import { onTimeUntil } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { DayView, HalfDay, LeavePreview, LeaveType, RequestRow } from '../../types';
 import { Avatar, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, MonthPicker, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -15,7 +16,7 @@ const Back = ({ to, label }: { to: string; label: string }) => <Link to={to} cla
 // =====================================================================
 const FILL: Partial<Record<DayView['status'], string>> = {
   present: 'bg-present/15 text-ink', working: 'bg-present/15 text-ink', half_late: 'bg-half text-white', half_short: 'bg-half text-white',
-  absent: 'bg-absent text-white', missing: 'border-2 border-absent text-absent', leave: 'bg-leave text-white', off: 'text-off', holiday: 'text-off', not_joined: 'text-off',
+  absent: 'bg-absent text-white', missing: 'border-2 border-absent text-absent', leave: 'bg-leave text-white', off: 'text-off', holiday: 'text-off', not_joined: 'text-off', wfh: 'border-2 border-present text-present',
 };
 export function MyAttendance() {
   const [month, setMonth] = useState(() => monthOf(today()));
@@ -51,22 +52,23 @@ export function MyAttendance() {
                 </div>
               </Card>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-slate">
-                {([['Present', 'bg-present/30'], ['Half day', 'bg-half'], ['Absent', 'bg-absent'], ['Leave', 'bg-leave'], ['Missing punch', 'border-2 border-absent']] as const).map(([k, c]) => <span key={k} className="inline-flex items-center gap-1.5"><span className={cx('h-3 w-3 rounded', c)} />{k}</span>)}
+                {([['Present', 'bg-present/30'], ['Half day', 'bg-half'], ['Absent', 'bg-absent'], ['Leave', 'bg-leave'], ['Work from home', 'border-2 border-present'], ['Missing punch', 'border-2 border-absent']] as const).map(([k, c]) => <span key={k} className="inline-flex items-center gap-1.5"><span className={cx('h-3 w-3 rounded', c)} />{k}</span>)}
                 <span className="inline-flex items-center gap-1.5"><span className="h-1 w-3 rounded-full bg-ink" />Correction pending</span>
               </div>
               <Drawer open={!!pick} onClose={() => setPick(null)} title={pick ? fmtDateLong(pick.date) : ''}>
                 {pick && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-2">{dayChip(pick)}{pick.manual && <Tag tone="brass">Manual</Tag>}{pick.unpaid > 0 && pick.status !== 'not_joined' && <span className="text-[13px] text-slate">{fmtDays(pick.unpaid)} unpaid</span>}</div>
-                    {!['off', 'holiday', 'future', 'not_joined'].includes(pick.status) && !(pick.status === 'leave' && !pick.halfLeave) && (
+                    {!['off', 'holiday', 'future', 'not_joined'].includes(pick.status) && !(pick.status === 'leave' && !pick.halfLeave) && !(pick.status === 'wfh' && !pick.inTime) && (
                       <div className="grid grid-cols-3 gap-3">
                         {[['In', fmtTime(pick.inTime)], ['Out', fmtTime(pick.outTime)], ['Hours', pick.workedMin ? fmtDuration(pick.workedMin) : 'None']].map(([k, v]) => (
                           <div key={k} className="rounded-lg border border-mist p-3"><div className="text-[13px] text-slate">{k}</div><div className="mt-0.5 font-serif text-lg font-semibold tnum">{v}</div></div>
                         ))}
                       </div>
                     )}
-                    {pick.status === 'half_late' && <p className="text-slate">The first punch was after 9:00 AM, so the day counts as a half day.</p>}
-                    {pick.status === 'half_short' && <p className="text-slate">A full day needs 9 hours between the first and last punch.</p>}
+                    {pick.status === 'half_late' && <p className="text-slate">The first punch was after {fmtTime(onTimeUntil(m.timings))}, so the day counts as a half day.</p>}
+                    {pick.status === 'wfh' && <p className="text-slate">Approved work from home. The day counts as present and no punch is needed.</p>}
+                    {pick.status === 'half_short' && <p className="text-slate">A full day needs {fmtNum(m.timings.fullDayHours)} hours between the first and last punch.</p>}
                     {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded. Ask for a correction so the day can be counted.</p>}
                     {m.pendingDates.includes(pick.date)
                       ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">Your correction request for this day is waiting for a decision.</p>
@@ -142,7 +144,7 @@ export function MyLeave() {
   };
   return (
     <div>
-      <PageTitle title="My leave" actions={<Link to="/me/leave/apply" className="btn btn-primary"><Icon name="plus" size={16} />Apply for leave</Link>} />
+      <PageTitle title="My leave" actions={<><Link to="/me/wfh/apply" className="btn btn-secondary">Work from home</Link><Link to="/me/leave/apply" className="btn btn-primary"><Icon name="plus" size={16} />Apply for leave</Link></>} />
       <Load q={bal} skeleton={<Skeleton className="mb-5 h-24 w-full !rounded-xl" />}>
         {b => (
           <Card className="mb-2 grid grid-cols-2 divide-x divide-mist">
@@ -156,10 +158,10 @@ export function MyLeave() {
       <SectionTitle>Requests</SectionTitle>
       <Load q={q} skeleton={<SkeletonRows rows={3} />}>
         {rows => {
-          const list = rows.filter(r => r.kind === 'leave');
+          const list = rows.filter(r => r.kind !== 'correction'); // leave and work from home
           return (
             <Card>
-              {list.length === 0 ? <Empty icon="calendar" title="No leave yet" text="Your leave requests and their status show up here." action={<Link to="/me/leave/apply" className="btn btn-secondary">Apply for leave</Link>} /> : (
+              {list.length === 0 ? <Empty icon="calendar" title="No leave yet" text="Your leave and work from home requests and their status show up here." action={<Link to="/me/leave/apply" className="btn btn-secondary">Apply for leave</Link>} /> : (
                 <ul className="divide-y divide-mist">
                   {list.map(r => (
                     <li key={r.id} className={cx('px-4 py-3', r.status === 'cancelled' && 'opacity-60')}>
@@ -167,7 +169,7 @@ export function MyLeave() {
                         <span className="min-w-0 flex-1 basis-40 font-medium">{r.title}</span><span className="text-slate">{r.detail}</span><RequestStatus r={r} />
                       </div>
                       <div className="mt-0.5 text-[13px] text-slate">“{r.reason}”</div>
-                      {r.status !== 'pending' && r.decidedByName && <div className="mt-0.5 text-[13px] text-slate">{r.status === 'approved' ? 'Approved' : 'Rejected'} by {r.decidedByName}{r.comment && `: ${r.comment}`}</div>}
+                      {r.status !== 'pending' && r.decidedByName && <div className="mt-0.5 text-[13px] text-slate">{r.status === 'approved' ? (r.direct ? 'Granted' : 'Approved') : r.status === 'cancelled' ? 'Cancelled' : 'Rejected'} by {r.decidedByName}{r.comment && `: ${r.comment}`}</div>}
                       {r.status === 'pending' && <Button size="sm" variant="ghost" className="-ml-3 mt-1" onClick={() => cancel(r)}>Cancel request</Button>}
                     </li>
                   ))}
@@ -231,6 +233,41 @@ export function ApplyLeave() {
         </Card>
         <Field label="Reason" error={act.error}><textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="A short note for your office head" /></Field>
         <Button variant="primary" type="submit" state={act.state} disabled={!pv?.ok} className="w-full">Send request</Button>
+      </form>
+    </div>
+  );
+}
+
+/** Whole days only. The office head (the admin, for a head) decides it like a leave request. */
+export function ApplyWfh() {
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const start = addDays(today(), 1);
+  const [f, setF] = useState({ from: start, to: start, reason: '' });
+  const [sent, setSent] = useState<RequestRow | null>(null);
+  const act = useAction(async () => { setSent(await api.requestWfh(f)); });
+  if (sent) {
+    return (
+      <Card className="anim-fade-up p-8 text-center">
+        <span className="anim-pop mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-present text-white"><Icon name="check" size={28} /></span>
+        <h1 className="mt-4 font-serif text-2xl font-semibold">Request sent</h1>
+        <p className="mt-1 text-slate">{sent.title}, {sent.detail.toLowerCase()}. {user!.role === 'head' ? 'The admin' : 'Your office head'} will decide it. You will get a notification and an email.</p>
+        <div className="mt-5 flex justify-center gap-2"><Button variant="primary" onClick={() => nav('/me/leave')}>See my requests</Button><Button onClick={() => nav('/me')}>Home</Button></div>
+      </Card>
+    );
+  }
+  return (
+    <div>
+      <Back to="/me/leave" label="My leave" />
+      <PageTitle title="Ask to work from home" />
+      <form className="space-y-4" onSubmit={e => { e.preventDefault(); act.run(); }}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First day"><input type="date" className="input" value={f.from} onChange={e => setF({ ...f, from: e.target.value, to: e.target.value > f.to ? e.target.value : f.to })} /></Field>
+          <Field label="Last day"><input type="date" className="input" min={f.from} max={addDays(f.from, 30)} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
+        </div>
+        <Card className="p-4 text-[13px] text-slate">Once approved, each working day in these dates counts as present and is paid in full. You do not punch at the terminal. Sundays, the 2nd and 4th Saturday and holidays stay as they are, and your leave balance is not touched.</Card>
+        <Field label="Reason" error={act.error}><textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="A short note for your office head" /></Field>
+        <Button variant="primary" type="submit" state={act.state} disabled={!f.from || !f.to || !f.reason.trim()} className="w-full">Send request</Button>
       </form>
     </div>
   );

@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom';
 import { useMyHome } from '../../api/hooks';
 import { firstName, fmtDate, fmtDateLong, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, fromMin, toMin } from '../../lib/format';
-import { RULES } from '../../lib/rules';
+import { onTimeUntil, rulesOf } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { MyHome as MyHomeData } from '../../types';
 import { Bar, Card, cx, Icon, Load, Ring, SectionTitle, Skeleton, Tag } from '../../ui';
@@ -30,7 +30,7 @@ export default function MyHome() {
             ))}
             {!h.firstDays && <StreakCard h={h} />}
             <section>
-              <SectionTitle right={<Link to="/me/leave/apply" className="btn btn-secondary btn-sm">Apply for leave</Link>}>Leave balance</SectionTitle>
+              <SectionTitle right={<span className="flex gap-2"><Link to="/me/wfh/apply" className="btn btn-ghost btn-sm">Work from home</Link><Link to="/me/leave/apply" className="btn btn-secondary btn-sm">Apply for leave</Link></span>}>Leave balance</SectionTitle>
               <Card className="grid grid-cols-2 divide-x divide-mist">
                 {([['Casual leave (CL)', h.balances.cl], ['Privilege leave (PL)', h.balances.pl]] as const).map(([k, b]) => (
                   <div key={k} className="p-4"><div className="text-[13px] text-slate">{k}</div><div className="font-serif text-[30px] font-semibold leading-tight tnum">{fmtNum(b.balance)}</div><div className="text-[13px] text-slate">{b.pending > 0 ? `${fmtNum(b.pending)} waiting for approval` : 'days available'}</div></div>
@@ -41,7 +41,7 @@ export default function MyHome() {
               <section>
                 <SectionTitle>Your open requests</SectionTitle>
                 <Card className="divide-y divide-mist">
-                  {h.pending.map(r => <Link key={r.id} to={r.kind === 'leave' ? '/me/leave' : '/me/attendance'} className="flex items-center gap-3 px-4 py-3 hover:bg-ivory"><span className="min-w-0 flex-1"><span className="block font-medium">{r.title}</span><span className="block text-[13px] text-slate">{r.detail}</span></span><RequestStatus r={r} /></Link>)}
+                  {h.pending.map(r => <Link key={r.id} to={r.kind === 'correction' ? '/me/attendance' : '/me/leave'} className="flex items-center gap-3 px-4 py-3 hover:bg-ivory"><span className="min-w-0 flex-1"><span className="block font-medium">{r.title}</span><span className="block text-[13px] text-slate">{r.detail}</span></span><RequestStatus r={r} /></Link>)}
                 </Card>
               </section>
             )}
@@ -68,6 +68,9 @@ export default function MyHome() {
 function DayCard({ h }: { h: MyHomeData }) {
   const d = h.today;
   const nowMin = toMin(h.time);
+  const RULES = rulesOf(h.timings);
+  // The last minute that is still on time: the office start plus its grace time.
+  const start = fmtTime(onTimeUntil(h.timings));
   const wrap = (children: React.ReactNode, tone = '') => <Card className={cx('p-5', tone)}>{children}</Card>;
   if (d.status === 'off' || d.status === 'holiday') {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{h.dayKindLabel || 'Day off'}</div><p className="mt-1 text-slate">No attendance is expected today. Enjoy the day.</p></>);
@@ -75,21 +78,24 @@ function DayCard({ h }: { h: MyHomeData }) {
   if (d.status === 'leave' && !d.halfLeave) {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Your leave for today is approved. Nothing to do.</p></>);
   }
+  if (d.status === 'wfh') {
+    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Working from home</div><p className="mt-1 text-slate">Your work from home for today is approved. The day counts as present and no punch is needed.</p></>);
+  }
   if (d.status === 'not_in') {
     const left = RULES.startMin - nowMin;
     return d.late
-      ? wrap(<><div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-absent"><Icon name="alert" size={15} />Past 9:00 AM</div>
+      ? wrap(<><div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-absent"><Icon name="alert" size={15} />Past {start}</div>
           <div className="mt-1 font-serif text-2xl font-semibold">No punch in yet</div>
-          <p className="mt-1 text-slate">A punch in after 9:00 AM counts as a half day. Punch at the terminal when you arrive. If you are in and the terminal missed you, ask for a correction.</p>
+          <p className="mt-1 text-slate">A punch in after {start} counts as a half day. Punch at the terminal when you arrive. If you are in and the terminal missed you, ask for a correction.</p>
           <Link to={`/me/correction/${d.date}`} className="btn btn-secondary btn-sm mt-3">Ask for a correction</Link></>, 'border-absent/50')
       : wrap(<div className="flex items-center gap-5">
           <Ring value={1 - Math.min(1, left / 60)} size={92}><span className="font-serif text-xl font-semibold tnum">{left}</span><span className="text-[11px] text-slate">min left</span></Ring>
-          <div><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Punch in by 9:00 AM</div><p className="mt-1 text-slate">Use the terminal at the entrance. Your day starts counting from the first punch.</p></div>
+          <div><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Punch in by {start}</div><p className="mt-1 text-slate">Use the terminal at the entrance. Your day starts counting from the first punch.</p></div>
         </div>);
   }
   // In the office, or finished for the day.
   if (!d.inTime) {
-    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Punch in when you arrive. The half you work needs 4.5 hours at the office.</p></>);
+    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Punch in when you arrive. The half you work needs {fmtNum(h.timings.halfDayHours)} hours at the office.</p></>);
   }
   const shown = d.outTime ? d.workedMin : Math.max(0, nowMin - toMin(d.inTime));
   const fullAt = d.inTime ? fromMin(toMin(d.inTime) + RULES.fullDayMin) : null;
@@ -97,13 +103,13 @@ function DayCard({ h }: { h: MyHomeData }) {
   return wrap(
     <div className="flex items-center gap-5">
       <Ring value={shown / RULES.fullDayMin} size={104} color={done ? 'var(--color-present)' : 'var(--color-brass)'}>
-        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of 9 h</span>
+        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {fmtNum(h.timings.fullDayHours)} h</span>
       </Ring>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">{dayChip(d)}{d.late && <Tag tone="absent">Half day (late)</Tag>}{d.manual && <Tag tone="brass">Manual</Tag>}</div>
         <div className="mt-2 font-serif text-2xl font-semibold">{done && !d.late ? 'Full day done' : `In at ${fmtTime(d.inTime)}`}</div>
         <p className="mt-1 text-slate">
-          {d.late ? 'You punched in after 9:00 AM, so today counts as a half day.'
+          {d.late ? `You punched in after ${start}, so today counts as a half day.`
             : done ? `${fmtDuration(shown)} between your first and last punch.`
             : `Full day at ${fmtTime(fullAt)}. Remember to punch out when you leave.`}
         </p>
@@ -118,6 +124,7 @@ function StreakCard({ h }: { h: MyHomeData }) {
   const { current, best } = h.streak;
   const next = STREAKS.find(n => current < n) ?? 100;
   const milestone = STREAKS.includes(current);
+  const start = fmtTime(onTimeUntil(h.timings));
   return (
     <section>
       <SectionTitle>On-time streak</SectionTitle>
@@ -126,7 +133,7 @@ function StreakCard({ h }: { h: MyHomeData }) {
           <span key={current} className={cx('flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brass/15 text-brass', milestone && 'anim-pop')}><Icon name="flame" size={28} /></span>
           <div className="min-w-0 flex-1">
             <div className="font-serif text-[28px] font-semibold leading-none tnum">{current} <span className="text-lg">{current === 1 ? 'day' : 'days'}</span></div>
-            <p className="mt-1 text-slate">{current === 0 ? 'The streak restarted. Be in by 9:00 AM and stay the full day to start a new one.' : milestone ? `A ${current} day milestone. Well done.` : `In by 9:00 AM with full hours, ${current} working days in a row.`}</p>
+            <p className="mt-1 text-slate">{current === 0 ? `The streak restarted. Be in by ${start} and stay the full day to start a new one.` : milestone ? `A ${current} day milestone. Well done.` : `In by ${start} with full hours, ${current} working days in a row.`}</p>
           </div>
           <div className="text-right"><div className="text-[12px] uppercase tracking-wide text-slate">Best</div><div className="font-serif text-xl font-semibold tnum">{best}</div></div>
         </div>
@@ -145,10 +152,11 @@ function StreakCard({ h }: { h: MyHomeData }) {
 }
 
 function Welcome({ h }: { h: MyHomeData }) {
+  const start = fmtTime(onTimeUntil(h.timings));
   const items = [
-    ['Be in by 9:00 AM', 'A punch in after 9:00 counts as a half day. A full day is 9 hours between your first and last punch.'],
+    [`Be in by ${start}`, `A punch in after ${start} counts as a half day. A full day is ${fmtNum(h.timings.fullDayHours)} hours between your first and last punch.`],
     ['Punch in and out at the terminal', `Your terminal ID is ${h.employee.terminalUserId}. Your office head will enrol your fingerprint.`],
-    ['Leave and payslips are here', 'Apply for leave from the Leave tab. Your payslip appears under Payslips after each month is locked.'],
+    ['Leave and payslips are here', 'Apply for leave, or ask to work from home, from the Leave tab. Your payslip appears under Payslips after each month is locked.'],
   ];
   return (
     <Card className="border-brass/60 p-5">

@@ -20,7 +20,7 @@ const NAV = [
 const TABS: Record<string, { label: string; to: string; admin?: boolean }[]> = {
   people: [{ label: 'Employees', to: '/people' }, { label: 'Offices and heads', to: '/people/offices', admin: true }],
   attendance: [{ label: 'Register', to: '/attendance' }, { label: 'Corrections', to: '/attendance/corrections' }, { label: 'Terminals', to: '/attendance/terminals' }],
-  leave: [{ label: 'Requests', to: '/leave' }, { label: 'Calendar', to: '/leave/calendar' }, { label: 'Holidays', to: '/leave/holidays' }],
+  leave: [{ label: 'Requests', to: '/leave' }, { label: 'Work from home', to: '/leave/wfh' }, { label: 'Calendar', to: '/leave/calendar' }, { label: 'Holidays', to: '/leave/holidays' }],
   payroll: [{ label: 'Month', to: '/payroll' }, { label: 'Payslips', to: '/payroll/payslips' }],
   settings: [{ label: 'Organisation', to: '/settings', admin: true }, { label: 'Audit log', to: '/settings/audit' }],
 };
@@ -233,7 +233,7 @@ const MY_TABS = [
 export function EmployeeLayout() {
   const loc = useLocation();
   const p = loc.pathname;
-  const index = p === '/me' ? 0 : p.startsWith('/me/attendance') || p.startsWith('/me/correction') ? 1 : p.startsWith('/me/leave') ? 2 : p.startsWith('/me/payslips') ? 3 : -1;
+  const index = p === '/me' ? 0 : p.startsWith('/me/attendance') || p.startsWith('/me/correction') ? 1 : p.startsWith('/me/leave') || p.startsWith('/me/wfh') ? 2 : p.startsWith('/me/payslips') ? 3 : -1;
   const onTab = index >= 0;
   return (
     <div className="min-h-full">

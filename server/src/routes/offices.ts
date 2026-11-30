@@ -1,4 +1,4 @@
-// Offices and their heads. Reading is scoped; every write is admin only.
+// Offices and their heads. Reading is scoped; every write is admin only, except the grace time, which a head sets for their own office.
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -6,15 +6,19 @@ import { audit, diff } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { notify } from '../lib/notify';
 import { parse, zHhmm, zUuid } from '../lib/validate';
-import { actorOf, requireAdmin, requireAuth } from '../middleware/auth';
+import { actorOf, requireAdmin, requireAuth, requireManager } from '../middleware/auth';
+import { assertOffice } from '../services/permissions';
 import { terminalStatuses } from '../services/devices';
 
+/** Minutes after the office start that a first punch still counts as on time. */
+const zGrace = z.coerce.number().int('Use whole minutes.').min(0, 'The grace time cannot be negative.').max(180, 'The grace time can be at most 180 minutes.');
 const zOffice = z.object({
   name: z.string().trim().min(1, 'Give the office a name.').max(100),
   address: z.string().trim().max(300).default(''),
   startTime: zHhmm.default('09:00'),
   fullDayHours: z.coerce.number().min(1, 'Full day hours must be at least 1.').max(24).default(9),
   minHalfDayHours: z.coerce.number().min(0.5, 'Half day hours must be at least 0.5.').max(24).default(4.5),
+  graceMinutes: zGrace.default(0),
 });
 const hoursOk = (o: { fullDayHours: number; minHalfDayHours: number }) => o.minHalfDayHours < o.fullDayHours || fail(422, 'Half day hours must be less than full day hours.');
 
@@ -32,7 +36,7 @@ export function officeRoutes(): Router {
     const terminals = await terminalStatuses(prisma, a.role === 'admin' ? {} : { officeId: a.officeId! });
     res.json(offices.map(o => ({
       id: o.id, number: o.number, name: o.name, address: o.address, startTime: o.startTime,
-      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours),
+      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes,
       headId: o.headEmployeeId, headName: o.head?.name ?? null, headcount: o._count.employees,
       terminal: terminals.find(t => t.officeId === o.id) ?? null,
     })));
@@ -55,15 +59,34 @@ export function officeRoutes(): Router {
   r.patch('/:id', requireAdmin, async (req, res) => {
     const a = actorOf(req);
     const id = parse(zUuid, req.params.id);
-    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), startTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional() }), req.body);
+    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), startTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional(), graceMinutes: zGrace.optional() }), req.body);
     const o = (await prisma.office.findUnique({ where: { id } })) ?? fail(404, 'Office was not found.');
-    const before = { name: o.name, address: o.address, startTime: o.startTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours) };
+    const before = { name: o.name, address: o.address, startTime: o.startTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes };
     const d = diff(before, patch);
     hoursOk({ ...before, ...d.new });
     if (d.changed.length) {
       await prisma.$transaction(async tx => {
         await tx.office.update({ where: { id }, data: d.new });
         await audit(tx, a, { action: 'Office updated', entity: 'office', entityId: id, officeId: id, detail: `${patch.name ?? o.name}: ${d.changed.join(', ')}`, old: d.old, new: d.new });
+      });
+    }
+    res.status(204).end();
+  });
+
+  /**
+   * PUT /offices/:id/grace  { graceMinutes }  The admin, or the head of that office.
+   * Applies to every month that is not locked yet, like the other office hours.
+   */
+  r.put('/:id/grace', requireManager, async (req, res) => {
+    const a = actorOf(req);
+    const id = parse(zUuid, req.params.id);
+    assertOffice(a, id);
+    const { graceMinutes } = parse(z.object({ graceMinutes: zGrace }), req.body);
+    const o = (await prisma.office.findUnique({ where: { id } })) ?? fail(404, 'Office was not found.');
+    if (o.graceMinutes !== graceMinutes) {
+      await prisma.$transaction(async tx => {
+        await tx.office.update({ where: { id }, data: { graceMinutes } });
+        await audit(tx, a, { action: 'Grace time changed', entity: 'office', entityId: id, officeId: id, detail: `${o.name}: ${o.graceMinutes} to ${graceMinutes} minutes after ${o.startTime}`, old: { graceMinutes: o.graceMinutes }, new: { graceMinutes } });
       });
     }
     res.status(204).end();

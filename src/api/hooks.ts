@@ -2,7 +2,7 @@
 // so loading, empty and error states come straight from the real request.
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { Month, RequestRow, RequestStatus, Ymd } from '../types';
+import type { Month, RequestKind, RequestRow, RequestStatus, Ymd } from '../types';
 import { api } from './index';
 import { qs } from './http';
 
@@ -40,7 +40,7 @@ export const useRecentPunches = (scope: string) => useQ(['punches', scope], () =
 export const useUnmatchedPunches = (scope: string) => useQ(['punches-unmatched', scope], () => api.unmatchedPunches(scope), { pollMs: 30_000 });
 
 // ----- requests, leave -----
-export const useRequests = (scope: string, kind: 'leave' | 'correction', status: RequestStatus | 'decided', pollMs?: number) =>
+export const useRequests = (scope: string, kind: RequestKind, status: RequestStatus | 'decided', pollMs?: number) =>
   useQ(['requests', scope, kind, status], () => api.requests({ scope, kind, status }), { pollMs });
 export const useQueue = (scope: string) => useQ(['queue', scope], () => api.queue(scope), { pollMs: 30_000 });
 export const useMyRequests = () => useQ(['my-requests'], () => api.myRequests());
