@@ -6,13 +6,15 @@ import type { DayKind } from './calendar';
 /** What is stored in attendance_days.status. */
 export type EngineStatus = 'PRESENT' | 'HALF_DAY_LATE' | 'HALF_DAY_SHORT' | 'MISSING_PUNCH' | 'ABSENT' | 'ON_LEAVE' | 'OFF' | 'HOLIDAY';
 /** What the screens show. Adds the states of a day that is not over yet, and dates outside employment. */
-export type ViewStatus = 'present' | 'half_late' | 'half_short' | 'missing' | 'absent' | 'leave' | 'off' | 'holiday' | 'not_in' | 'working' | 'future' | 'not_joined';
+export type ViewStatus = 'present' | 'half_late' | 'half_short' | 'missing' | 'absent' | 'leave' | 'off' | 'holiday' | 'not_in' | 'working' | 'future' | 'not_joined' | 'wfh';
 export type LeaveType = 'CL' | 'PL' | 'UNPAID';
 export type HalfDay = 'none' | 'first' | 'second';
 
 export interface OfficeRules {
   /** Office start, seconds after midnight. A first punch up to 59 seconds later is still on time. */
   startSec: number;
+  /** Grace time added to the start, in seconds. 0 unless the office head or the admin set one. */
+  graceSec?: number;
   fullDayMin: number; // 9 h = 540
   halfDayMin: number; // 4.5 h = 270
 }
@@ -37,6 +39,8 @@ export interface DayInput {
   correction?: { id: string; inMin: number | null; outMin: number | null } | null;
   /** The approved leave covering the date, if any. */
   leave?: { type: LeaveType; half: HalfDay } | null;
+  /** True when approved work from home covers the date. */
+  wfh?: boolean;
 }
 
 export interface DayResult {
@@ -77,7 +81,7 @@ const ENGINE_VIEW: Record<EngineStatus, ViewStatus> = {
 export const STATUS_LABEL: Record<ViewStatus, string> = {
   present: 'Present', half_late: 'Half day (late)', half_short: 'Half day (short hours)', missing: 'Missing punch',
   absent: 'Absent', leave: 'On leave', off: 'Weekly off', holiday: 'Holiday', not_in: 'Not yet in',
-  working: 'In office', future: '', not_joined: 'Before joining',
+  working: 'In office', future: '', not_joined: 'Before joining', wfh: 'Work from home',
 };
 
 /** Raw punches to the first and last punch of the day, with double taps merged. */
@@ -118,8 +122,9 @@ export function classifyDay(a: DayInput): DayResult {
   base.outTime = outMin === null ? null : hhmm(outMin);
   // Hours = last minus first, to the minute. Breaks are not subtracted.
   base.workedMin = inMin !== null && outMin !== null ? Math.max(0, outMin - inMin) : 0;
-  // 09:00:59 is on time, 09:01:00 is late.
-  base.late = lateSec !== null && lateSec > a.rules.startSec + 59;
+  // 09:00:59 is on time, 09:01:00 is late. An office's grace time moves that line later.
+  const onTimeUntil = a.rules.startSec + (a.rules.graceSec ?? 0) + 59;
+  base.late = lateSec !== null && lateSec > onTimeUntil;
   base.otherOfficeId = a.punches.find(p => p.officeId !== a.homeOfficeId)?.officeId ?? null;
 
   // Weekly off or holiday: paid in full. Punches are still stored and shown.
@@ -131,6 +136,8 @@ export function classifyDay(a: DayInput): DayResult {
   if (a.leave && a.leave.half === 'none') {
     return done('ON_LEAVE', a.leave.type === 'UNPAID' ? 0 : 1, { label: `On leave (${leaveName(a.leave.type)})`, leaveType: a.leave.type, late: false });
   }
+  // 1b. Approved work from home: present and paid in full. No punch is expected, so nobody is late.
+  if (a.wfh) return done('PRESENT', 1, { status: 'wfh', late: false });
   const half = a.leave && a.leave.half !== 'none' ? a.leave : null;
   const halfExtra: Partial<DayResult> = half ? { leaveType: half.type, halfLeave: true } : {};
 
@@ -140,7 +147,7 @@ export function classifyDay(a: DayInput): DayResult {
     // Today, still open. Nobody is judged before the day is over.
     const open = (status: ViewStatus, label: string, extra: Partial<DayResult> = {}): DayResult => ({ ...base, ...halfExtra, status, label, ...extra });
     if (half) return open('leave', `Half day leave (${leaveName(half.type)})`, { late: false });
-    if (inMin === null) return open('not_in', STATUS_LABEL.not_in, { late: a.nowSec > a.rules.startSec + 59 });
+    if (inMin === null) return open('not_in', STATUS_LABEL.not_in, { late: a.nowSec > onTimeUntil });
     if (outMin === null) return open('working', `In since ${clock(inMin)}`);
     if (!base.late && base.workedMin >= a.rules.fullDayMin) return open('present', STATUS_LABEL.present);
     return open('working', `Last punch ${clock(outMin)}`);
@@ -151,7 +158,7 @@ export function classifyDay(a: DayInput): DayResult {
   if (inMin === null && outMin === null) { engine = 'ABSENT'; paid = 0; }                                        // 2. no punches
   else if (inMin === null || outMin === null) { engine = 'MISSING_PUNCH'; paid = 1; }                             // 3. one punch: decided before the lock
   else if (base.workedMin < a.rules.halfDayMin) { engine = 'ABSENT'; paid = 0; label = `Absent (under ${hoursText(a.rules.halfDayMin)} h)`; } // 4.
-  else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after 09:00:59
+  else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after the start plus grace
   else if (base.workedMin < a.rules.fullDayMin) { engine = 'HALF_DAY_SHORT'; paid = 0.5; }                        // 6.
   else { engine = 'PRESENT'; paid = 1; }                                                                          // 7.
 
@@ -169,7 +176,7 @@ export function classifyDay(a: DayInput): DayResult {
 export function countDays(days: DayResult[], today: Ymd) {
   const t = { present: 0, half: 0, absent: 0, leave: 0, missing: 0, unpaid: 0 };
   for (const d of days) {
-    if (d.status === 'present') t.present++;
+    if (d.status === 'present' || (d.status === 'wfh' && d.date <= today)) t.present++; // work from home counts as present
     else if (d.status === 'half_late' || d.status === 'half_short') t.half++;
     else if (d.status === 'absent') t.absent++;
     else if (d.status === 'missing') t.missing++;

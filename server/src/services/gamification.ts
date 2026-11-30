@@ -19,14 +19,14 @@ export interface StreakResult {
 
 /**
  * Consecutive working days with status PRESENT, oldest day first.
- * ON_LEAVE, OFF and HOLIDAY days are skipped and do not break the streak.
+ * ON_LEAVE, OFF, HOLIDAY and work from home days are skipped and do not break the streak.
  * Any other finished day (half day, absent, missing punch) ends it. Today does not count against anyone while it is open.
  */
 export function streakOf(days: DayResult[]): StreakResult {
   let run = 0; let best = 0;
   const reached = new Map<number, Ymd>();
   for (const d of days) {
-    if (d.engine === 'ON_LEAVE' || d.engine === 'OFF' || d.engine === 'HOLIDAY') continue;
+    if (d.engine === 'ON_LEAVE' || d.engine === 'OFF' || d.engine === 'HOLIDAY' || d.status === 'wfh') continue;
     if (d.engine === 'PRESENT' || (d.engine === null && d.status === 'present')) {
       run++;
       if (run > best) best = run;
@@ -123,7 +123,7 @@ const CACHE_MS = 60_000;
 
 /**
  * Share of expected check-ins that were on time, for one office and month, to date.
- * Expected: every finished working day of every person, except full-day leave. On time: checked in by the office start time.
+ * Expected: every finished working day of every person, except full-day leave and work from home. On time: checked in by the office start time, plus its grace time.
  * Today counts for someone once they have punched in.
  */
 export async function officeOnTimeRate(db: Db, officeId: string, month: Month): Promise<OfficeRate> {
@@ -136,7 +136,7 @@ export async function officeOnTimeRate(db: Db, officeId: string, month: Month): 
   let expected = 0; let onTime = 0;
   for (const list of days.values()) for (const day of list) {
     if (day.status === 'off' || day.status === 'holiday' || day.status === 'future' || day.status === 'not_joined') continue;
-    if (day.engine === 'ON_LEAVE') continue;
+    if (day.engine === 'ON_LEAVE' || day.status === 'wfh') continue; // nobody is expected at the terminal
     if (!day.closed && !day.inTime) continue; // today, not in yet
     expected++;
     if (day.inTime && !day.late) onTime++;

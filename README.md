@@ -240,7 +240,7 @@ A failed send is retried every minute, up to 5 times; the reason is kept in `ema
 2. **Admin:** People, **Add employee** for each office head, ticking "Make this person the office head". They get an invite email.
 3. **Each head:** add their employees (name, email, salary, joining date). Everyone gets an invite, valid 72 hours. "Send a new invite" on a profile makes a fresh link.
 4. **Each head:** register the office terminal (section 5.3) and check every employee's Terminal user ID (section 5.4).
-5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month from January (or from the first full month after joining) to now. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
+5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month from January (or from the month of joining) to now. Someone added later gets the same catch-up the moment they are added. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
 6. **Holidays:** Leave, Holidays, add the year's dates.
 
 ## 8. How it works

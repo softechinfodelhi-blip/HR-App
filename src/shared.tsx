@@ -17,7 +17,7 @@ export const useScope = () => useContext(ScopeCtx);
 // ---------- status ----------
 export const STATUS_DOT: Record<DayStatus, string> = {
   present: 'bg-present', half_late: 'bg-half', half_short: 'bg-half', absent: 'bg-absent', leave: 'bg-leave', off: 'bg-off', holiday: 'bg-off',
-  missing: 'border-2 border-absent bg-white', not_in: 'border-2 border-off bg-white', working: 'bg-present', future: 'bg-mist', not_joined: 'bg-mist',
+  missing: 'border-2 border-absent bg-white', not_in: 'border-2 border-off bg-white', working: 'bg-present', future: 'bg-mist', not_joined: 'bg-mist', wfh: 'border-2 border-present bg-white',
 };
 export function StatusChip({ status, label, pulse }: { status: DayStatus; label: string; pulse?: boolean }) {
   return (
@@ -43,14 +43,15 @@ export function RequestItem({ r, onChanged, showOffice }: { r: RequestRow; onCha
   const [mode, setMode] = useState<'idle' | 'reject' | 'busy' | 'approved' | 'rejected'>('idle');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
-  // A decided row can be followed up: the admin reverses the decision, the office head cancels approved leave.
+  // A decided row can be followed up: the admin reverses the decision, the office head cancels approved leave or work from home.
+  const wfh = r.kind === 'wfh';
   const [follow, setFollow] = useState<null | 'reverse' | 'cancel'>(null);
   const decided = r.status === 'approved' || r.status === 'rejected';
   const canReverse = user?.role === 'admin' && decided && !r.direct && mode === 'idle';
   const canCancel = !!r.canCancelApproved && mode === 'idle';
   const followUp = useAction(async () => {
     if (follow === 'reverse') await api.reverseDecision(r.id, reason); else await api.cancelApprovedLeave(r.id, reason);
-    toast.show(follow === 'reverse' ? `Decision reversed: ${r.employeeName}` : `Leave cancelled: ${r.employeeName}. The days are back in the balance.`);
+    toast.show(follow === 'reverse' ? `Decision reversed: ${r.employeeName}` : wfh ? `Work from home cancelled: ${r.employeeName}.` : `Leave cancelled: ${r.employeeName}. The days are back in the balance.`);
     setFollow(null); setReason(''); onChanged();
   });
   async function act(decision: 'approved' | 'rejected') {
@@ -81,12 +82,12 @@ export function RequestItem({ r, onChanged, showOffice }: { r: RequestRow; onCha
           <div className="mt-0.5">{r.title}{r.detail && <span className="text-slate"> · {r.detail}</span>}{showOffice && <span className="text-slate"> · {r.officeName}</span>}</div>
           <div className="mt-0.5 text-[13px] text-slate">“{r.reason}” · asked {fmtDateTime(r.createdAt)}</div>
           {r.status !== 'pending' && mode === 'idle' && r.decidedByName && (
-            <div className="mt-0.5 text-[13px] text-slate">{r.status === 'approved' ? 'Approved' : 'Rejected'} by {r.decidedByName}{r.decidedAt && `, ${fmtDateTime(r.decidedAt)}`}{r.comment && `. ${r.comment}`}</div>
+            <div className="mt-0.5 text-[13px] text-slate">{r.status === 'approved' ? (r.direct && wfh ? 'Granted' : 'Approved') : r.status === 'cancelled' ? 'Cancelled' : 'Rejected'} by {r.decidedByName}{r.decidedAt && `, ${fmtDateTime(r.decidedAt)}`}{r.comment && `. ${r.comment}`}</div>
           )}
         </div>
         {(canReverse || canCancel) && !follow && (
           <div className="flex gap-2">
-            {canCancel && <Button size="sm" variant="ghost" onClick={() => { setReason(''); setFollow('cancel'); }}>Cancel leave</Button>}
+            {canCancel && <Button size="sm" variant="ghost" onClick={() => { setReason(''); setFollow('cancel'); }}>{wfh ? 'Cancel WFH' : 'Cancel leave'}</Button>}
             {canReverse && <Button size="sm" variant="ghost" onClick={() => { setReason(''); setFollow('reverse'); }}>Reverse</Button>}
           </div>
         )}
@@ -117,7 +118,7 @@ export function RequestItem({ r, onChanged, showOffice }: { r: RequestRow; onCha
           <div className="min-w-0 flex-1 basis-56">
             <input autoFocus className={cx('input', followUp.error && 'invalid')} placeholder={follow === 'reverse' ? `Why is this being changed to ${r.status === 'approved' ? 'rejected' : 'approved'}? (required)` : 'Reason for cancelling (the employee will see it)'} value={reason} onChange={e => setReason(e.target.value)} />
           </div>
-          <Button size="sm" variant="danger" type="submit" state={followUp.state} className="!h-10">{follow === 'reverse' ? (r.status === 'approved' ? 'Change to rejected' : 'Change to approved') : 'Cancel this leave'}</Button>
+          <Button size="sm" variant="danger" type="submit" state={followUp.state} className="!h-10">{follow === 'reverse' ? (r.status === 'approved' ? 'Change to rejected' : 'Change to approved') : wfh ? 'Cancel this work from home' : 'Cancel this leave'}</Button>
           <Button size="sm" variant="ghost" className="!h-10" onClick={() => setFollow(null)}>Keep as is</Button>
         </form>
       )}
