@@ -130,8 +130,8 @@ export default function Home() {
                   <Card className="divide-y divide-mist">
                     {b.offices.map(o => (
                       <div key={o.officeId} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-4">
-                        <div className="w-60">
-                          <div className="flex items-center gap-2 whitespace-nowrap font-semibold">{o.name}{o.best && <Tag tone="brass">Best last month</Tag>}</div>
+                        <div className="w-72 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold"><span className="min-w-0 break-words">{o.name}</span>{o.best && <span className="shrink-0"><Tag tone="brass">Best last month</Tag></span>}</div>
                           <div className="text-[13px] text-slate">{o.headcount} people · starts {fmtTime(o.startTime)}</div>
                         </div>
                         <div className="min-w-40 flex-1"><Bar value={(o.onTime ?? 0) / 100} /><div className="mt-1 text-[13px] text-slate">Last month {o.lastMonth ?? 0}%</div></div>
