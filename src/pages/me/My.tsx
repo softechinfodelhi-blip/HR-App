@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useDay, useEmployee, useMyBalances, useMyMonth, useMyPayslips, useMyRequests } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addDays, dow, fmtDate, fmtDateLong, fmtDays, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, parts, todayYmd } from '../../lib/format';
-import { onTimeUntil } from '../../lib/rules';
+import { isFlexible, onTimeUntil } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { DayView, HalfDay, LeavePreview, LeaveType, RequestRow } from '../../types';
 import { Avatar, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, MonthPicker, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -68,7 +68,9 @@ export function MyAttendance() {
                     )}
                     {pick.status === 'half_late' && <p className="text-slate">The first punch was after {fmtTime(onTimeUntil(m.timings))}, so the day counts as a half day.</p>}
                     {pick.status === 'wfh' && <p className="text-slate">Approved work from home. The day counts as present and no punch is needed.</p>}
-                    {pick.status === 'half_short' && <p className="text-slate">A full day needs {fmtNum(m.timings.fullDayHours)} hours between the first and last punch.</p>}
+                    {pick.status === 'half_short' && <p className="text-slate">{isFlexible(m.timings)
+                      ? `A full day needs ${fmtNum(m.timings.fullDayHours)} hours between the first and last punch.`
+                      : `A full day needs a last punch at ${fmtTime(m.timings.endTime)} or later, or ${fmtNum(m.timings.fullDayHours)} hours between the first and last punch.`}</p>}
                     {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded. Ask for a correction so the day can be counted.</p>}
                     {m.pendingDates.includes(pick.date)
                       ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">Your correction request for this day is waiting for a decision.</p>

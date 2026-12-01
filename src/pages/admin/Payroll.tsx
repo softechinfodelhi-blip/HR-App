@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useAudit, useLockSummary, usePayroll, usePayrollOverview, usePayslip, usePayslips, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDays, fmtMoney, fmtMonth, fmtMonthName, fmtNum, fmtTime, monthDays, monthOf, nowLocal, thisMonth } from '../../lib/format';
-import { onTimeUntil, weeklyOffText, workingWeekText } from '../../lib/rules';
+import { ruleLines, ruleSummary, weeklyOffText, workingWeekText } from '../../lib/rules';
 import { DayDrawer, PayslipSheet, RequestItem, useScope } from '../../shared';
 import type { PayrollData, Settings } from '../../types';
 import { Avatar, Bar, Banner, Button, Card, CountUp, cx, Empty, errText, HoldButton, Icon, Load, MonthPicker, PageTitle, SectionTitle, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -321,18 +321,14 @@ export function PayslipPage() {
 // =====================================================================
 /** Office hours for the rules card: one line each when every office agrees, otherwise one line per office. */
 function officeRuleLines(offices: Settings['offices']): [string, string][] {
-  const same = offices.length <= 1 || offices.every(o => o.startTime === offices[0].startTime && o.fullDayHours === offices[0].fullDayHours && o.halfDayHours === offices[0].halfDayHours && o.graceMinutes === offices[0].graceMinutes);
-  if (same) {
-    const o = offices[0] ?? { startTime: '09:00', fullDayHours: 9, halfDayHours: 4.5, graceMinutes: 0 };
-    return [
-      ['Office starts', o.graceMinutes > 0 ? `${fmtTime(o.startTime)}, with ${o.graceMinutes} minutes of grace. A first punch after ${fmtTime(onTimeUntil(o))} makes the day a half day.` : `${fmtTime(o.startTime)}. A first punch after this makes the day a half day.`],
-      ['Full day', `${fmtNum(o.fullDayHours)} hours between the first and last punch.`],
-      ['Half day', `${fmtNum(o.halfDayHours)} hours or more. Under that the day is absent.`],
-    ];
-  }
+  const first = offices[0];
+  const same = offices.length <= 1 || offices.every(o => o.attendanceMode === first.attendanceMode && o.startTime === first.startTime && o.endTime === first.endTime && o.fullDayHours === first.fullDayHours && o.halfDayHours === first.halfDayHours && o.graceMinutes === first.graceMinutes);
+  if (same) return ruleLines(first ?? { attendanceMode: 'fixed', startTime: '09:00', endTime: '18:00', fullDayHours: 9, halfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' });
   return [
-    ...offices.map(o => [o.name, `Starts ${fmtTime(o.startTime)}${o.graceMinutes > 0 ? ` (+${o.graceMinutes} min grace)` : ''} · full day ${fmtNum(o.fullDayHours)} h · half day ${fmtNum(o.halfDayHours)} h`] as [string, string]),
-    ['Late and hours', 'A first punch after the office start (plus its grace time) makes the day a half day. Under the half-day hours the day is absent.'],
+    ...offices.map(o => [o.name, ruleSummary(o)] as [string, string]),
+    ['Fixed timing', 'A first punch after the start (plus its grace time) makes the day a half day, however late one stays. On time, the day is full with a last punch at the end time, or after the full-day hours.'],
+    ['Flexible hours', 'Nobody is late. The day is full after the full-day hours between the first and last punch, at any time of day.'],
+    ['Half day', 'Under the half-day hours the day is absent, in every office.'],
   ];
 }
 

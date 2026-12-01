@@ -16,6 +16,56 @@ function day(punches: string[], extra: Partial<DayInput> = {}) {
 }
 const leave = (type: LeaveType, half: HalfDay = 'none') => ({ leave: { type, half } });
 
+describe('office attendance types', () => {
+  // SBM: fixed timing 8:50 AM to 6:00 PM, 15 minutes of grace, full day 9 h, half day 4.5 h.
+  const SBM = { rules: { mode: 'fixed' as const, startSec: sec('08:50'), endSec: sec('18:00'), graceSec: 15 * 60, fullDayMin: 540, halfDayMin: 270 } };
+  // Softech: flexible hours, 10 AM to 7 PM for reference, full day 9 h, half day 4.5 h.
+  const SOFTECH = { rules: { mode: 'flexible' as const, startSec: sec('10:00'), endSec: sec('19:00'), fullDayMin: 540, halfDayMin: 270 } };
+
+  it('fixed: on time by the end of the grace and out at the end time is a full day', () => {
+    expect(day(['09:05', '18:00'], SBM)).toMatchObject({ engine: 'PRESENT', paidFraction: 1, late: false, workedMin: 535 });
+    expect(day(['09:05:59', '18:00'], SBM)).toMatchObject({ engine: 'PRESENT', late: false });
+  });
+  it('fixed: on time and the full-day hours worked is a full day, even out before the end time', () => {
+    expect(day(['08:50', '17:50'], SBM)).toMatchObject({ engine: 'PRESENT', paidFraction: 1, workedMin: 540 });
+  });
+  it('fixed: on time but out before the end time and short of the hours is a half day (left early)', () => {
+    expect(day(['09:00', '17:55'], SBM)).toMatchObject({ engine: 'HALF_DAY_SHORT', paidFraction: 0.5, label: 'Half day (left early)', late: false });
+  });
+  it('fixed: in after the grace is a half day, and staying late does not make up for it', () => {
+    expect(day(['09:06', '18:30'], SBM)).toMatchObject({ engine: 'HALF_DAY_LATE', paidFraction: 0.5, late: true });
+    expect(day(['09:06', '20:00'], SBM)).toMatchObject({ engine: 'HALF_DAY_LATE', late: true });
+  });
+  it('fixed: under the half-day hours is absent, late or not', () => {
+    expect(day(['11:00', '14:00'], SBM)).toMatchObject({ engine: 'ABSENT', paidFraction: 0 });
+  });
+  it('fixed: today shows a full day once an on-time person has punched at the end time', () => {
+    const today = (nowSec: number, punches: string[]) => classifyDay({ date: '2026-11-10', today: '2026-11-10', nowSec, kind: WORKING, ...SBM, joinDate: '2024-01-01', homeOfficeId: 'o1', punches: punches.map(t => ({ sec: sec(t), officeId: 'o1' })) });
+    expect(today(sec('18:01'), ['09:05', '18:00'])).toMatchObject({ status: 'present', closed: false });
+    expect(today(sec('17:56'), ['09:05', '17:55'])).toMatchObject({ status: 'working' });
+    expect(today(sec('09:10'), [])).toMatchObject({ status: 'not_in', late: true });
+  });
+
+  it('flexible: 9 hours at any time of day is a full day, and nobody is late', () => {
+    expect(day(['10:30', '19:30'], SOFTECH)).toMatchObject({ engine: 'PRESENT', paidFraction: 1, late: false });
+    expect(day(['09:00', '18:00'], SOFTECH)).toMatchObject({ engine: 'PRESENT', late: false }); // time before 10:00 counts
+    expect(day(['12:00', '21:00'], SOFTECH)).toMatchObject({ engine: 'PRESENT', late: false }); // no latest arrival
+  });
+  it('flexible: short of 9 hours is a half day (short hours), under 4.5 hours absent', () => {
+    expect(day(['12:00', '20:00'], SOFTECH)).toMatchObject({ engine: 'HALF_DAY_SHORT', paidFraction: 0.5, label: 'Half day (short hours)', late: false });
+    expect(day(['10:00', '18:59'], SOFTECH)).toMatchObject({ engine: 'HALF_DAY_SHORT' }); // the end time does not count in a flexible office
+    expect(day(['11:00', '14:00'], SOFTECH)).toMatchObject({ engine: 'ABSENT', paidFraction: 0 });
+  });
+  it('flexible: not in yet is never late', () => {
+    const d = classifyDay({ date: '2026-11-10', today: '2026-11-10', nowSec: sec('13:00'), kind: WORKING, ...SOFTECH, joinDate: '2024-01-01', homeOfficeId: 'o1', punches: [] });
+    expect(d).toMatchObject({ status: 'not_in', late: false });
+  });
+  it('a half-day leave still pays its half in both types', () => {
+    expect(day(['13:30', '18:00'], { ...SBM, ...leave('CL', 'first') })).toMatchObject({ paidFraction: 1, status: 'leave' });
+    expect(day(['14:00', '19:00'], { ...SOFTECH, ...leave('CL', 'first') })).toMatchObject({ paidFraction: 1, status: 'leave' });
+  });
+});
+
 describe('grace time', () => {
   const grace = (min: number) => ({ rules: { ...RULES, graceSec: min * 60 } });
   it('none by default: 09:00:59 is on time and 09:01:00 is late', () => {
@@ -26,8 +76,9 @@ describe('grace time', () => {
     expect(day(['09:15:59', '18:20'], grace(15))).toMatchObject({ engine: 'PRESENT', late: false, paidFraction: 1 });
     expect(day(['09:16:00', '18:20'], grace(15))).toMatchObject({ engine: 'HALF_DAY_LATE', late: true });
   });
-  it('does not shorten the hours a full day needs', () => {
-    expect(day(['09:15', '18:00'], grace(15))).toMatchObject({ engine: 'HALF_DAY_SHORT', late: false, workedMin: 525 });
+  it('on time within the grace and out at the end time is a full day; out before it, short of the hours, is a half day', () => {
+    expect(day(['09:15', '18:00'], grace(15))).toMatchObject({ engine: 'PRESENT', late: false, workedMin: 525 });
+    expect(day(['09:15', '17:59'], grace(15))).toMatchObject({ engine: 'HALF_DAY_SHORT', late: false, workedMin: 524, label: 'Half day (left early)' });
   });
   it('applies to a corrected in time and to "not in yet" today', () => {
     const fixed = { correction: { id: 'c1', inMin: 9 * 60 + 12, outMin: null } }; // the terminal said 09:40, the correction says 09:12

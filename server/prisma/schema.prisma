@@ -60,6 +60,13 @@ enum SaturdayOff {
   none
 }
 
+/// fixed: be in by start + grace; a full day needs the last punch at the end time or the full-day hours.
+/// flexible: no start rule; a full day is the full-day hours between the first and last punch.
+enum AttendanceMode {
+  fixed
+  flexible
+}
+
 enum OverrideKind {
   working
   off
@@ -76,6 +83,8 @@ model Office {
   name            String
   address         String   @default("")
   startTime       String   @default("09:00") @map("start_time") @db.VarChar(5)
+  endTime         String   @default("18:00") @map("end_time") @db.VarChar(5)
+  attendanceMode  AttendanceMode @default(fixed) @map("attendance_mode")
   fullDayHours    Decimal  @default(9) @map("full_day_hours") @db.Decimal(4, 2)
   minHalfDayHours Decimal  @default(4.5) @map("min_half_day_hours") @db.Decimal(4, 2)
   saturdayOff     SaturdayOff @default(second_fourth) @map("saturday_off")
