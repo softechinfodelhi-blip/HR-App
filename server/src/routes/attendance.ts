@@ -13,6 +13,7 @@ import { isLocked } from '../services/locks';
 import { assertCanView, canManage } from '../services/permissions';
 import { leaveInclude, leaveRow } from '../services/leave';
 import { correctDirectly, correctionInclude, correctionRow, userNames } from '../services/requests';
+import { wfhInclude, wfhRow } from '../services/wfh';
 import { officeStats } from './insights';
 import { queueFor } from './requests';
 
@@ -49,6 +50,7 @@ export function attendanceRoutes(): Router {
         in: expected.filter(p => ['working', 'present', 'half_late', 'half_short', 'missing'].includes(p.day.status) || (p.day.status === 'leave' && !!p.day.inTime)).length,
         notIn: expected.filter(p => p.day.status === 'not_in' || p.day.status === 'absent').length,
         onLeave: expected.filter(p => p.day.status === 'leave').length,
+        wfh: expected.filter(p => p.day.status === 'wfh').length,
         waiting, // requests waiting for this person to decide
       },
       people,
@@ -95,13 +97,14 @@ export function attendanceRoutes(): Router {
     assertCanView(a, e);
     const names = await officeNameMap(prisma);
     const day = (await computeDays(prisma, [e], date, date)).get(e.id)![0];
-    const [punches, requests, leaves, locked] = await Promise.all([
+    const [punches, requests, leaves, wfhs, locked] = await Promise.all([
       e.terminalUserId ? prisma.rawPunch.findMany({ where: { terminalUserId: e.terminalUserId, punchTime: dayBounds(date) }, orderBy: { punchTime: 'asc' }, include: { device: { select: { name: true, officeId: true } } } }) : [],
       prisma.correctionRequest.findMany({ where: { employeeId: e.id, date: dbDate(date) }, include: correctionInclude, orderBy: { createdAt: 'desc' } }),
       prisma.leaveRequest.findMany({ where: { employeeId: e.id, fromDate: { lte: dbDate(date) }, toDate: { gte: dbDate(date) } }, include: leaveInclude, orderBy: { createdAt: 'desc' } }),
+      prisma.wfhRequest.findMany({ where: { employeeId: e.id, fromDate: { lte: dbDate(date) }, toDate: { gte: dbDate(date) } }, include: wfhInclude, orderBy: { createdAt: 'desc' } }),
       isLocked(prisma, e.officeId, monthOf(date)),
     ]);
-    const who = await userNames(prisma, [...requests.map(c => c.decidedById), ...leaves.map(l => l.decidedById)]);
+    const who = await userNames(prisma, [...requests.map(c => c.decidedById), ...leaves.map(l => l.decidedById), ...wfhs.map(x => x.decidedById)]);
     const applied = day.correctionId ? requests.find(c => c.id === day.correctionId) : undefined;
     res.json({
       employee: { id: e.id, name: e.name, code: e.code, officeId: e.officeId, officeName: names.get(e.officeId) ?? '' },
@@ -110,7 +113,7 @@ export function attendanceRoutes(): Router {
       punches: punches.map(p => ({ time: hhmmOf(p.punchTime), at: localDateTime(p.punchTime), terminalName: p.device.name, officeName: names.get(p.device.officeId) ?? '', other: p.device.officeId !== e.officeId })),
       // The approved correction in force for this day: who approved it and when.
       manual: applied ? { employeeId: e.id, date, inTime: applied.claimedIn, outTime: applied.claimedOut, reason: applied.reason, byId: applied.decidedById, byName: (applied.decidedById && who.get(applied.decidedById)) || '', at: applied.decidedAt ? localDateTime(applied.decidedAt) : null } : null,
-      requests: [...requests.map(c => correctionRow(c, a, who)), ...leaves.map(l => leaveRow(l, a, who))],
+      requests: [...requests.map(c => correctionRow(c, a, who)), ...leaves.map(l => leaveRow(l, a, who)), ...wfhs.map(x => wfhRow(x, a, who))],
       canCorrect: canManage(a, e) && !locked && date <= today() && date >= ymdFromDb(e.joiningDate),
       lockedNote: locked ? `${fmtMonth(monthOf(date))} is locked. Figures cannot change.` : null,
     });

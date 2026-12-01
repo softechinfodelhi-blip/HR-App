@@ -29,10 +29,10 @@ const balance = async (agent: Agent) => (await agent.get('/api/me/balances')).bo
 const dayStatus = async (agent: Agent, employeeId: string, date: string) => (await agent.get(`/api/attendance/days/${employeeId}/${date}`)).body.day;
 
 describe('monthly credit', () => {
-  it('starts from the first full month after joining', () => {
-    expect(creditFromMonth('2026-03-15')).toBe('2026-04');
-    expect(creditFromMonth('2026-03-01')).toBe('2026-03'); // joined on the 1st: that month is a full month
-    expect(creditFromMonth('2026-12-02')).toBe('2027-01');
+  it('starts from the month of joining, whatever the day', () => {
+    expect(creditFromMonth('2026-03-15')).toBe('2026-03');
+    expect(creditFromMonth('2026-03-01')).toBe('2026-03');
+    expect(creditFromMonth('2026-12-31')).toBe('2026-12');
   });
 
   it('credits quota / 12, and the twelve shares add up to the quota', () => {
@@ -61,14 +61,24 @@ describe('monthly credit', () => {
     expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 11, PL: 16.5 });
   });
 
-  it('a mid-month joiner gets nothing for the joining month, and nobody is credited after leaving', async () => {
+  it('a mid-month joiner is credited for the joining month too, dated the joining date, and nobody is credited after leaving', async () => {
     const late = await makeEmployee(w.o1.id, 'Mid Joiner', { joinDate: '2026-09-15' });
     const first = await makeEmployee(w.o1.id, 'First Joiner', { joinDate: '2026-09-01' });
     await prisma.employee.update({ where: { id: w.aarav.id }, data: { lastWorkingDate: dbDate('2026-03-20') } });
     await creditLeave(prisma, '2026-11');
-    expect(await ledgerSums(prisma, late.id)).toEqual({ CL: 2, PL: 3 }); // October and November
-    expect(await ledgerSums(prisma, first.id)).toEqual({ CL: 3, PL: 4.5 }); // September too
+    expect(await ledgerSums(prisma, late.id)).toEqual({ CL: 3, PL: 4.5 }); // September, October and November
+    const dates = (await prisma.leaveLedger.findMany({ where: { employeeId: late.id, leaveType: 'CL' }, orderBy: { entryDate: 'asc' } })).map(r => r.entryDate.toISOString().slice(0, 10));
+    expect(dates).toEqual(['2026-09-15', '2026-10-01', '2026-11-01']);
+    expect(await ledgerSums(prisma, first.id)).toEqual({ CL: 3, PL: 4.5 });
     expect(await ledgerSums(prisma, w.aarav.id)).toEqual({ CL: 3, PL: 4.5 }); // January to March
+  });
+
+  it('the nightly job does not credit someone before their joining date arrives', async () => {
+    const soon = await makeEmployee(w.o1.id, 'Joins Soon', { joinDate: '2026-11-20' });
+    expect(await creditLeave(prisma, '2026-11', '2026-11-10')).toBe(5 * 2 * 11); // everyone else, January to November
+    expect(await ledgerSums(prisma, soon.id)).toEqual({ CL: 0, PL: 0 });
+    expect(await creditLeave(prisma, '2026-11', '2026-11-20')).toBe(2);
+    expect(await ledgerSums(prisma, soon.id)).toEqual({ CL: 1, PL: 1.5 });
   });
 
   it('uses each person\'s own quota', async () => {

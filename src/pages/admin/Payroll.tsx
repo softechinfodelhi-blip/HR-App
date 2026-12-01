@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useAudit, useLockSummary, usePayroll, usePayrollOverview, usePayslip, usePayslips, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDays, fmtMoney, fmtMonth, fmtMonthName, fmtNum, fmtTime, monthDays, monthOf, nowLocal, thisMonth } from '../../lib/format';
-import { weeklyOffText, workingWeekText } from '../../lib/rules';
+import { onTimeUntil, weeklyOffText, workingWeekText } from '../../lib/rules';
 import { DayDrawer, PayslipSheet, RequestItem, useScope } from '../../shared';
 import type { PayrollData, Settings } from '../../types';
 import { Avatar, Bar, Banner, Button, Card, CountUp, cx, Empty, errText, HoldButton, Icon, Load, MonthPicker, PageTitle, SectionTitle, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -321,18 +321,18 @@ export function PayslipPage() {
 // =====================================================================
 /** Office hours for the rules card: one line each when every office agrees, otherwise one line per office. */
 function officeRuleLines(offices: Settings['offices']): [string, string][] {
-  const same = offices.length <= 1 || offices.every(o => o.startTime === offices[0].startTime && o.fullDayHours === offices[0].fullDayHours && o.halfDayHours === offices[0].halfDayHours);
+  const same = offices.length <= 1 || offices.every(o => o.startTime === offices[0].startTime && o.fullDayHours === offices[0].fullDayHours && o.halfDayHours === offices[0].halfDayHours && o.graceMinutes === offices[0].graceMinutes);
   if (same) {
-    const o = offices[0] ?? { startTime: '09:00', fullDayHours: 9, halfDayHours: 4.5 };
+    const o = offices[0] ?? { startTime: '09:00', fullDayHours: 9, halfDayHours: 4.5, graceMinutes: 0 };
     return [
-      ['Office starts', `${fmtTime(o.startTime)}. A first punch after this makes the day a half day.`],
+      ['Office starts', o.graceMinutes > 0 ? `${fmtTime(o.startTime)}, with ${o.graceMinutes} minutes of grace. A first punch after ${fmtTime(onTimeUntil(o))} makes the day a half day.` : `${fmtTime(o.startTime)}. A first punch after this makes the day a half day.`],
       ['Full day', `${fmtNum(o.fullDayHours)} hours between the first and last punch.`],
       ['Half day', `${fmtNum(o.halfDayHours)} hours or more. Under that the day is absent.`],
     ];
   }
   return [
-    ...offices.map(o => [o.name, `Starts ${fmtTime(o.startTime)} · full day ${fmtNum(o.fullDayHours)} h · half day ${fmtNum(o.halfDayHours)} h`] as [string, string]),
-    ['Late and hours', 'A first punch after the office start makes the day a half day. Under the half-day hours the day is absent.'],
+    ...offices.map(o => [o.name, `Starts ${fmtTime(o.startTime)}${o.graceMinutes > 0 ? ` (+${o.graceMinutes} min grace)` : ''} · full day ${fmtNum(o.fullDayHours)} h · half day ${fmtNum(o.halfDayHours)} h`] as [string, string]),
+    ['Late and hours', 'A first punch after the office start (plus its grace time) makes the day a half day. Under the half-day hours the day is absent.'],
   ];
 }
 
@@ -376,13 +376,14 @@ export function Organisation() {
                 {[
                   ...officeRuleLines(s.offices),
                   ...workingWeekLines(s.offices),
-                  ['Leave credit', '1/12 of the yearly quota on the 1st of each month.'],
+                  ['Leave credit', '1/12 of the yearly quota on the 1st of each month, starting with the month of joining.'],
+                  ['Work from home', 'An approved day counts as present and is paid in full. No punch is needed.'],
                   ['Year end', `CL lapses. PL carries over, up to ${s.plCarryMax} days.`],
                   ['Escalation', `A request pending ${s.escalateAfterWorkingDays} working days also goes to the admin.`],
                   ['Month lock', 'Each head locks their office. Missing punches block the lock. Only the admin can unlock.'],
                 ].map(([k, t]) => <div key={k} className="flex gap-4 px-4 py-3"><span className="w-32 shrink-0 font-medium">{k}</span><span className="text-slate">{t}</span></div>)}
               </Card>
-              <p className="mt-2 text-[13px] text-slate">Office hours and Saturdays off are set per office, under People, Offices and heads. The other rules are fixed in the system, so past months stay consistent.</p>
+              <p className="mt-2 text-[13px] text-slate">Office hours and Saturdays off are set per office, under People, Offices and heads. A head sets the grace time for their own office from the attendance register. The other rules are fixed in the system, so past months stay consistent.</p>
             </section>
           </div>
         )}

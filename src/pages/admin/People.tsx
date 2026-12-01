@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useEmployee, useEmployees, useLedger, useOffices, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, todayYmd } from '../../lib/format';
-import { SATURDAY_OPTIONS, weeklyOffText } from '../../lib/rules';
+import { SATURDAY_OPTIONS, onTimeUntil, weeklyOffText } from '../../lib/rules';
 import { RequestStatus, useScope } from '../../shared';
 import type { EmployeeDetail, EmployeeRow, NewEmployeeInput, OfficeSummary, SaturdayOff } from '../../types';
 import { Avatar, Banner, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -134,7 +134,7 @@ function AddEmployee({ open, onClose, offices, fixedOffice, onAdded }: { open: b
         {noHead && (
           <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[var(--color-ink)]" checked={f.role === 'head'} onChange={e => set('role', e.target.checked ? 'head' : undefined)} />Make this person the office head<span className="text-[13px] text-slate">(this office has none yet)</span></label>
         )}
-        <p className="text-[13px] text-slate">Leave is credited 1/12 on the 1st of each month. The employee ID and terminal user ID are assigned for you.</p>
+        <p className="text-[13px] text-slate">Leave is credited 1/12 a month, starting with the month of joining, so the balance is ready as soon as the person is added. The employee ID and terminal user ID are assigned for you.</p>
         {act.error && <p className="anim-fade-up text-absent" role="alert">{act.error}</p>}
         <button type="submit" className="hidden" />
       </form>
@@ -291,7 +291,7 @@ function LeaveLedger({ open, onClose, d }: { open: boolean; onClose: () => void;
           {l => (
             <div>
               <div className="mb-2 flex items-baseline justify-between gap-3"><span className="font-semibold">Entries</span><span className="text-[13px] text-slate tnum">CL {fmtNum(l.balances.cl.balance)} · PL {fmtNum(l.balances.pl.balance)}</span></div>
-              {l.items.length === 0 ? <Empty icon="calendar" title="No entries yet" text="The first credit is written on the 1st of the first full month after joining." /> : (
+              {l.items.length === 0 ? <Empty icon="calendar" title="No entries yet" text="The first credit is written when the joining date arrives, then on the 1st of each month." /> : (
                 <ul className="divide-y divide-mist rounded-lg border border-mist">
                   {l.items.map(x => (
                     <li key={x.id} className="flex items-start gap-3 px-3 py-2">
@@ -365,7 +365,7 @@ export function Offices() {
   const toast = useToast();
   // `edit` is an office being changed, or 'new' for the Add office drawer.
   const [edit, setEdit] = useState<OfficeSummary | 'new' | null>(null);
-  const blankOffice = { name: '', address: '', startTime: '09:00', fullDayHours: 9, minHalfDayHours: 4.5, saturdayOff: 'second_fourth' as SaturdayOff };
+  const blankOffice = { name: '', address: '', startTime: '09:00', fullDayHours: 9, minHalfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' as SaturdayOff };
   const [form, setForm] = useState(blankOffice);
   const saveAct = useAction(async () => {
     if (edit === 'new') await api.createOffice(form); else await api.updateOffice((edit as OfficeSummary).id, form);
@@ -389,13 +389,13 @@ export function Offices() {
               <Card key={o.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div><h2 className="font-serif text-xl font-semibold">{o.name}</h2><p className="text-[13px] text-slate">{o.address}</p></div>
-                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, startTime: o.startTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, saturdayOff: o.saturdayOff }); setEdit(o); }}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, startTime: o.startTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff }); setEdit(o); }}>Edit</Button>
                 </div>
                 <div className="mt-4 flex items-center gap-4 text-[13px]">
                   <span><span className="font-serif text-2xl font-semibold tnum">{o.headcount}</span> people</span>
                   <span className="flex items-center gap-1.5 text-slate"><span className={cx('h-2 w-2 rounded-full', o.terminal?.online ? 'anim-pulse bg-present' : 'bg-absent')} />{o.terminal ? `Terminal ${o.terminal.online ? 'online' : 'offline'}` : 'No terminal yet'}</span>
                 </div>
-                <p className="mt-2 text-[13px] text-slate">Starts {fmtTime(o.startTime)} · full day {fmtNum(o.fullDayHours)} h · half day {fmtNum(o.halfDayHours)} h</p>
+                <p className="mt-2 text-[13px] text-slate">Starts {fmtTime(o.startTime)}{o.graceMinutes > 0 ? ` (+${o.graceMinutes} min grace)` : ''} · full day {fmtNum(o.fullDayHours)} h · half day {fmtNum(o.halfDayHours)} h</p>
                 <p className="text-[13px] text-slate">Off on {weeklyOffText(o.saturdayOff)}</p>
                 <Field label="Office head" className="mt-4">
                   <select className="input" value={o.headId ?? ''} onChange={e => changeHead(o, e.target.value)}>
@@ -416,7 +416,11 @@ export function Offices() {
         <div className="space-y-4">
           <Field label="Name"><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="Address"><input className="input" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></Field>
-          <Field label="Office starts at" hint="A first punch after this minute makes the day a half day."><input type="time" className="input" value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Office starts at"><input type="time" className="input" value={form.startTime} onChange={e => setForm({ ...form, startTime: e.target.value })} /></Field>
+            <Field label="Grace time (minutes)"><input type="number" min={0} max={180} step={1} className="input tnum" value={form.graceMinutes} onChange={e => setForm({ ...form, graceMinutes: Number(e.target.value) })} /></Field>
+          </div>
+          <p className="!mt-1 text-[13px] text-slate">A first punch after {fmtTime(onTimeUntil(form))} makes the day a half day. The office head can also change the grace time, from the attendance register.</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Full day (hours)"><input type="number" min={1} step={0.5} className="input tnum" value={form.fullDayHours} onChange={e => setForm({ ...form, fullDayHours: Number(e.target.value) })} /></Field>
             <Field label="Half day (hours)"><input type="number" min={0.5} step={0.5} className="input tnum" value={form.minHalfDayHours} onChange={e => setForm({ ...form, minHalfDayHours: Number(e.target.value) })} /></Field>

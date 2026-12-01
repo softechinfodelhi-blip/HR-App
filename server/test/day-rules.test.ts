@@ -16,6 +16,52 @@ function day(punches: string[], extra: Partial<DayInput> = {}) {
 }
 const leave = (type: LeaveType, half: HalfDay = 'none') => ({ leave: { type, half } });
 
+describe('grace time', () => {
+  const grace = (min: number) => ({ rules: { ...RULES, graceSec: min * 60 } });
+  it('none by default: 09:00:59 is on time and 09:01:00 is late', () => {
+    expect(day(['09:00:59', '18:05'])).toMatchObject({ engine: 'PRESENT', late: false });
+    expect(day(['09:01:00', '18:05'])).toMatchObject({ engine: 'HALF_DAY_LATE', late: true, paidFraction: 0.5 });
+  });
+  it('moves the line: with 15 minutes, 09:15:59 is on time and 09:16:00 is late', () => {
+    expect(day(['09:15:59', '18:20'], grace(15))).toMatchObject({ engine: 'PRESENT', late: false, paidFraction: 1 });
+    expect(day(['09:16:00', '18:20'], grace(15))).toMatchObject({ engine: 'HALF_DAY_LATE', late: true });
+  });
+  it('does not shorten the hours a full day needs', () => {
+    expect(day(['09:15', '18:00'], grace(15))).toMatchObject({ engine: 'HALF_DAY_SHORT', late: false, workedMin: 525 });
+  });
+  it('applies to a corrected in time and to "not in yet" today', () => {
+    const fixed = { correction: { id: 'c1', inMin: 9 * 60 + 12, outMin: null } }; // the terminal said 09:40, the correction says 09:12
+    expect(day(['09:40', '18:20'], fixed)).toMatchObject({ engine: 'HALF_DAY_LATE', late: true });
+    expect(day(['09:40', '18:20'], { ...grace(15), ...fixed })).toMatchObject({ engine: 'PRESENT', late: false });
+    const today = (nowSec: number, extra: Partial<DayInput> = {}) => classifyDay({ date: '2026-11-10', today: '2026-11-10', nowSec, kind: WORKING, rules: RULES, joinDate: '2024-01-01', homeOfficeId: 'o1', punches: [], ...extra });
+    expect(today(sec('09:10'))).toMatchObject({ status: 'not_in', late: true });
+    expect(today(sec('09:10'), grace(15))).toMatchObject({ status: 'not_in', late: false });
+    expect(today(sec('09:16'), grace(15))).toMatchObject({ status: 'not_in', late: true });
+  });
+});
+
+describe('work from home', () => {
+  it('an approved day is present and paid in full, with or without punches, and never late', () => {
+    expect(day([], { wfh: true })).toMatchObject({ engine: 'PRESENT', paidFraction: 1, unpaid: 0, status: 'wfh', label: 'Work from home', late: false });
+    expect(day(['11:00', '13:00'], { wfh: true })).toMatchObject({ engine: 'PRESENT', status: 'wfh', late: false, inTime: '11:00' });
+  });
+  it('shows at once for today and for a date ahead', () => {
+    const on = (date: string) => classifyDay({ date, today: '2026-11-10', nowSec: sec('08:00'), kind: WORKING, rules: RULES, joinDate: '2024-01-01', homeOfficeId: 'o1', punches: [], wfh: true });
+    expect(on('2026-11-10')).toMatchObject({ status: 'wfh', engine: 'PRESENT' });
+    expect(on('2026-11-12')).toMatchObject({ status: 'wfh', closed: false });
+  });
+  it('does not change a weekly off, a holiday or a date outside employment, and full-day leave wins', () => {
+    expect(day([], { wfh: true, kind: { kind: 'off' } })).toMatchObject({ engine: 'OFF', status: 'off' });
+    expect(day([], { wfh: true, kind: { kind: 'holiday', name: 'Diwali' } })).toMatchObject({ engine: 'HOLIDAY' });
+    expect(day([], { wfh: true, joinDate: '2026-11-05' })).toMatchObject({ status: 'not_joined' });
+    expect(day([], { wfh: true, ...leave('CL') })).toMatchObject({ engine: 'ON_LEAVE' });
+  });
+  it('counts as present in the monthly totals, up to today', () => {
+    const days = [day([], { wfh: true }), day(['09:00', '18:00']), classifyDay({ date: '2026-11-12', today: '2026-11-10', nowSec: 0, kind: WORKING, rules: RULES, joinDate: '2024-01-01', homeOfficeId: 'o1', punches: [], wfh: true })];
+    expect(countDays(days, '2026-11-10')).toMatchObject({ present: 2, absent: 0, unpaid: 0 });
+  });
+});
+
 describe('status on a working day, in rule order', () => {
   it('1. approved full-day leave: ON_LEAVE, paid 1 for CL and PL, 0 for UNPAID', () => {
     expect(day([], leave('CL'))).toMatchObject({ engine: 'ON_LEAVE', paidFraction: 1, unpaid: 0, status: 'leave', leaveType: 'CL', label: 'On leave (CL)' });

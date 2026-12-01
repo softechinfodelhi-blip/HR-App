@@ -227,6 +227,7 @@ Enter that number on the right profile and those punches count for that person.
 | `RESEND_API_KEY` | for email | API key from [resend.com](https://resend.com) (API Keys), starts with `re_`. "Sending access" is enough. |
 | `RESEND_FROM` | for email | For example `SBM HR <hr@yourcompany.com>`. Must be on a domain verified in Resend (Domains). |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | first deploy | The first admin. Created once, never overwritten. |
+| `SEED_ADMIN_EMAIL_2`, `SEED_ADMIN_PASSWORD_2` | optional | A second admin, created the same way. |
 
 Without `RESEND_API_KEY` in production, emails wait in the `email_outbox` table and are sent once the
 key is set. **Invites are emails**, so set up Resend before adding people: add your domain under
@@ -239,7 +240,7 @@ A failed send is retried every minute, up to 5 times; the reason is kept in `ema
 2. **Admin:** People, **Add employee** for each office head, ticking "Make this person the office head". They get an invite email.
 3. **Each head:** add their employees (name, email, salary, joining date). Everyone gets an invite, valid 72 hours. "Send a new invite" on a profile makes a fresh link.
 4. **Each head:** register the office terminal (section 5.3) and check every employee's Terminal user ID (section 5.4).
-5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month from January (or from the first full month after joining) to now. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
+5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month from January (or from the month of joining) to now. Someone added later gets the same catch-up the moment they are added. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
 6. **Holidays:** Leave, Holidays, add the year's dates.
 
 ## 8. How it works

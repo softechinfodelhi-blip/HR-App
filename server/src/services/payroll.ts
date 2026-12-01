@@ -12,6 +12,7 @@ import { payrollRow, totalsOf, type PayrollRow, type PayrollTotals } from './pay
 import type { Actor } from './permissions';
 import { correctionInclude, correctionRow, timesText, userNames, type RequestRow } from './requests';
 import { getSettings } from './settings';
+import { wfhInclude, wfhRow } from './wfh';
 
 const staffSelect = { ...empSelect, designation: true, salaryHistory: true, user: { select: { id: true, email: true } } } satisfies Prisma.EmployeeSelect;
 
@@ -69,9 +70,10 @@ export async function getPayroll(db: Db, actor: Actor, officeId: string, month: 
 
   const { staff, days, rows } = await liveRows(db, officeId, month, opts);
   const ids = staff.map(e => e.id);
-  const [corrections, leaves] = await Promise.all([
+  const [corrections, leaves, wfhs] = await Promise.all([
     db.correctionRequest.findMany({ where: { employeeId: { in: ids }, status: 'pending', date: { gte: dbDate(d[0]), lte: dbDate(last) } }, include: correctionInclude }),
     db.leaveRequest.findMany({ where: { employeeId: { in: ids }, status: 'pending', fromDate: { lte: dbDate(last) }, toDate: { gte: dbDate(d[0]) } }, include: leaveInclude }),
+    db.wfhRequest.findMany({ where: { employeeId: { in: ids }, status: 'pending', fromDate: { lte: dbDate(last) }, toDate: { gte: dbDate(d[0]) } }, include: wfhInclude }),
   ]);
   const none = new Map<string, string>();
   const missing: PayrollData['missing'] = [];
@@ -82,7 +84,7 @@ export async function getPayroll(db: Db, actor: Actor, officeId: string, month: 
     if (c) shown.add(c.id);
     missing.push({ employeeId: e.id, name: e.name, date: day.date, inTime: day.inTime, outTime: day.outTime, request: c ? correctionRow(c, actor, none) : null });
   }
-  const pending = [...corrections.filter(c => !shown.has(c.id)).map(c => correctionRow(c, actor, none)), ...leaves.map(l => leaveRow(l, actor, none))];
+  const pending = [...corrections.filter(c => !shown.has(c.id)).map(c => correctionRow(c, actor, none)), ...leaves.map(l => leaveRow(l, actor, none)), ...wfhs.map(x => wfhRow(x, actor, none))];
   const blockers = rows.filter(r => !(r.salary > 0)).map(r => `${r.name} has no salary set for ${fmtMonth(month)}.`);
   return {
     ...head, rows, totals: totalsOf(rows), missing, pending, blockers,

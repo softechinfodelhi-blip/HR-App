@@ -19,8 +19,8 @@ export interface Settings {
   offices: (OfficeTimings & { name: string })[];
 }
 
-/** Set per office: when the day starts and how many hours make a full or half day. */
-export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; saturdayOff: SaturdayOff; }
+/** Set per office: when the day starts, the grace time after it (minutes, 0 by default), how many hours make a full or half day, and which Saturdays are off. */
+export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; }
 /** Which Saturdays an office has off. Sundays are always off. */
 export type SaturdayOff = 'second_fourth' | 'all' | 'none';
 
@@ -29,7 +29,7 @@ export interface UnregisteredTerminal { serial: string; firstSeen: LocalDateTime
 export interface UnmatchedPunch { id: string; terminalUserId: string; at: LocalDateTime; receivedAt: LocalDateTime; terminalName: string; officeId: string; officeName: string; }
 export interface RecentPunch { at: LocalDateTime; employeeId: string | null; name: string; terminalUserId: string; terminalName: string; matched: boolean; other: boolean; }
 
-export interface Office { id: string; number: number; name: string; address: string; startTime: string; fullDayHours: number; halfDayHours: number; saturdayOff: SaturdayOff; headId: string | null; }
+export interface Office { id: string; number: number; name: string; address: string; startTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null; }
 export interface OfficeSummary extends Office { headName: string | null; headcount: number; terminal: TerminalStatus | null; }
 
 export interface Employee {
@@ -52,7 +52,7 @@ export interface SessionUser {
 // ---------- computed views ----------
 export type DayStatus =
   | 'present' | 'half_late' | 'half_short' | 'missing' | 'absent' | 'leave'
-  | 'off' | 'holiday' | 'not_in' | 'working' | 'future' | 'not_joined';
+  | 'off' | 'holiday' | 'not_in' | 'working' | 'future' | 'not_joined' | 'wfh';
 
 export interface DayView {
   date: Ymd; status: DayStatus; label: string;
@@ -74,16 +74,17 @@ export interface LeaveBalance { quota: number; balance: number; pending: number;
 export interface Balances { cl: LeaveBalance; pl: LeaveBalance; }
 export interface LedgerEntry { id: string; type: 'CL' | 'PL'; days: number; reason: string; ref: string | null; date: Ymd; byName: string; at: LocalDateTime; }
 
+export type RequestKind = 'leave' | 'correction' | 'wfh';
 export interface RequestRow {
-  id: string; kind: 'leave' | 'correction'; employeeId: string; employeeName: string; employeeCode: string; officeId: string; officeName: string;
+  id: string; kind: RequestKind; employeeId: string; employeeName: string; employeeCode: string; officeId: string; officeName: string;
   title: string; detail: string; reason: string; status: RequestStatus; createdAt: LocalDateTime;
   escalated: boolean; fromHead: boolean; canAct: boolean; decidedByName?: string; decidedAt?: LocalDateTime; comment?: string;
   dates: Ymd[];
-  /** A correction a manager entered directly. */
+  /** A correction or work from home a manager entered directly. */
   direct?: boolean;
   inTime?: string | null; outTime?: string | null;
   leaveType?: LeaveType; from?: Ymd; to?: Ymd; halfDay?: HalfDay; half?: boolean; days?: number;
-  /** Approved leave this person may cancel. */
+  /** Approved leave or work from home this person may cancel. */
   canCancelApproved?: boolean;
 }
 
@@ -103,7 +104,7 @@ export interface NewEmployeeInput {
 export interface TodayPerson { employeeId: string; name: string; code: string; officeId: string; officeName: string; day: DayView; }
 export interface TodayBoard {
   date: Ymd; time: string; working: boolean; dayLabel: string;
-  counts: { total: number; in: number; notIn: number; onLeave: number; waiting: number };
+  counts: { total: number; in: number; notIn: number; onLeave: number; wfh: number; waiting: number };
   people: TodayPerson[];
   offices: (OfficeTimings & { officeId: string; name: string; headcount: number; onTime: number | null; lastMonth: number | null; best: boolean; terminal: TerminalStatus | null })[];
 }
@@ -154,6 +155,6 @@ export interface MyHome {
 }
 export interface MyMonth { month: Month; days: DayView[]; totals: { present: number; half: number; absent: number; leave: number; missing: number }; locked: boolean; pendingDates: Ymd[]; timings: OfficeTimings; }
 export interface LeavePreview { days: number; ok: boolean; message: string | null; balanceAfter: number | null; balance: number | null; }
-export interface CalendarDay { date: Ymd; holiday: string | null; off: boolean; people: { employeeId: string; name: string; type: LeaveType; half: boolean; halfDay?: HalfDay; pending: boolean }[]; }
+export interface CalendarDay { date: Ymd; holiday: string | null; off: boolean; people: { employeeId: string; name: string; type: LeaveType | 'WFH'; half: boolean; halfDay?: HalfDay; pending: boolean }[]; }
 export interface SearchHit { type: 'person' | 'date' | 'request' | 'payslip' | 'screen'; label: string; sub: string; to: string; }
 export interface Page<T> { items: T[]; total: number; page: number; pageSize: number; }

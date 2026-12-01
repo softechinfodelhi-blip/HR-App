@@ -1,11 +1,14 @@
 // The attendance, leave and payroll rules are applied on the server (server/src/services).
 // The app only needs each office's timings to draw the screens; they come with the data.
-import { fmtTime } from './format';
+import { fmtTime, fromMin, toMin } from './format';
 import type { OfficeTimings, SaturdayOff } from '../types';
 
-/** Minutes, for the employee's day card. A first punch after the start minute is late. */
+/** The last minute a first punch is still on time: the office start plus its grace time. HH:mm. */
+export const onTimeUntil = (t: { startTime: string; graceMinutes?: number }) => fromMin(Math.min(toMin(t.startTime) + (t.graceMinutes ?? 0), 23 * 60 + 59));
+
+/** Minutes, for the employee's day card. A first punch after the start minute (grace time included) is late. */
 export const rulesOf = (t: OfficeTimings) => ({
-  startMin: Number(t.startTime.slice(0, 2)) * 60 + Number(t.startTime.slice(3, 5)),
+  startMin: toMin(onTimeUntil(t)),
   fullDayMin: Math.round(t.fullDayHours * 60),
   halfDayMin: Math.round(t.halfDayHours * 60),
 });

@@ -79,6 +79,7 @@ model Office {
   fullDayHours    Decimal  @default(9) @map("full_day_hours") @db.Decimal(4, 2)
   minHalfDayHours Decimal  @default(4.5) @map("min_half_day_hours") @db.Decimal(4, 2)
   saturdayOff     SaturdayOff @default(second_fourth) @map("saturday_off")
+  graceMinutes    Int      @default(0) @map("grace_minutes") // a first punch this many minutes after the start is still on time
   headEmployeeId  String?  @unique @map("head_employee_id") @db.Uuid
   nextEmployeeSeq Int      @default(1) @map("next_employee_seq")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -144,6 +145,7 @@ model Employee {
   leaveQuotas        LeaveQuota[]
   leaveLedger        LeaveLedger[]
   leaveRequests      LeaveRequest[]
+  wfhRequests        WfhRequest[]
   payrollItems       PayrollItem[]
   badges             Badge[]
 
@@ -228,7 +230,7 @@ model AttendanceDay {
   status       DayStatus
   paidFraction Decimal   @map("paid_fraction") @db.Decimal(2, 1)
   isManual     Boolean   @default(false) @map("is_manual")
-  flags        Json      @default("{}") // late, otherOfficeId, leaveType, halfLeave, holidayName, correctionId
+  flags        Json      @default("{}") // status (work from home is stored as PRESENT with status wfh), late, otherOfficeId, leaveType, halfLeave, holidayName, correctionId
   finalized    Boolean   @default(false) // set by the 23:55 job
   computedAt   DateTime  @default(now()) @map("computed_at") @db.Timestamptz(3)
 
@@ -313,6 +315,29 @@ model LeaveRequest {
   @@index([employeeId, fromDate])
   @@index([status])
   @@map("leave_requests")
+}
+
+/// Work from home, whole days. An approved day counts as present with no punch.
+model WfhRequest {
+  id          String        @id @default(uuid()) @db.Uuid
+  employeeId  String        @map("employee_id") @db.Uuid
+  fromDate    DateTime      @map("from_date") @db.Date
+  toDate      DateTime      @map("to_date") @db.Date
+  days        Int // working days in the range
+  reason      String
+  status      RequestStatus @default(pending)
+  createdById String?       @map("created_by_id") @db.Uuid // users.id. A manager's grant is created and decided by the manager
+  decidedById String?       @map("decided_by_id") @db.Uuid
+  decidedAt   DateTime?     @map("decided_at") @db.Timestamptz(3)
+  comment     String?
+  escalatedAt DateTime?     @map("escalated_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, fromDate])
+  @@index([status])
+  @@map("wfh_requests")
 }
 
 model Holiday {

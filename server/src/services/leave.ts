@@ -3,7 +3,7 @@ import { Prisma, type Db } from '../db';
 import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { adminUserIds, notify } from '../lib/notify';
-import { addMonths, dateRange, dbDate, fmtDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthOf, now, round2, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
+import { addMonths, dateRange, dbDate, fmtDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthDays, monthOf, now, round2, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
 import { recomputeDay } from './attendance';
 import { loadCalendar, loadCalendars, workingDates, workingDaysElapsed } from './calendar';
 import type { HalfDay, LeaveType } from './day-rules';
@@ -73,6 +73,8 @@ export async function previewLeave(db: Db, e: EmpForLeave, input: LeaveInput): P
 
   const clash = await db.leaveRequest.findFirst({ where: { employeeId: e.id, status: { in: ['pending', 'approved'] }, fromDate: { lte: dbDate(input.to) }, toDate: { gte: dbDate(input.from) } } });
   if (clash) return { ...res, ok: false, message: `You already have leave on ${fmtRange(ymdFromDb(clash.fromDate), ymdFromDb(clash.toDate))}.` };
+  const home = await db.wfhRequest.findFirst({ where: { employeeId: e.id, status: { in: ['pending', 'approved'] }, fromDate: { lte: dbDate(input.to) }, toDate: { gte: dbDate(input.from) } } });
+  if (home) return { ...res, ok: false, message: `You already have work from home on ${fmtRange(ymdFromDb(home.fromDate), ymdFromDb(home.toDate))}. Cancel it first.` };
   // Past-dated leave is allowed until that office's month is locked.
   for (const m of new Set(dateRange(input.from, input.to).map(monthOf))) {
     if (await isLocked(db, e.officeId, m)) return { ...res, ok: false, message: `${fmtMonth(m)} is already locked.` };
@@ -220,9 +222,9 @@ export async function adjustBalance(db: Db, actor: Actor, e: { id: string; name:
 }
 
 // ---------- scheduled work ----------
-/** Leave is credited from the first full month after joining. Joining on the 1st makes that month a full month. */
+/** Leave is credited from the month of joining, whatever the day of the month. */
 export function creditFromMonth(joinDate: Ymd): Month {
-  return joinDate.endsWith('-01') ? monthOf(joinDate) : addMonths(monthOf(joinDate), 1);
+  return monthOf(joinDate);
 }
 /** The share of a yearly quota credited in month number n (1 to 12). The twelve shares add up to the quota exactly. */
 export function monthlyShare(quota: number, n: number): number {
@@ -239,33 +241,45 @@ export async function ensureQuota(db: Db, employeeId: string, year: number) {
 }
 
 /**
- * Monthly credit: quota / 12 for CL and PL, dated the 1st of the month.
- * Run every night. Each credit has a unique key, so it is written once, and months missed
- * while the server was down (or for someone added late) are caught up, within the leave year.
+ * One person's monthly credits up to a month: quota / 12 for CL and PL, from the month of joining.
+ * A credit is dated the 1st of its month (the joining date for the joining month) and has a unique key,
+ * so it is written once however often this runs. Nobody is credited before `asOf` reaches their joining
+ * date, or for a month after they left. Called when a person is added, so a new balance is never empty,
+ * and every night for everyone.
  */
-export async function creditLeave(db: Db, upToMonth: Month): Promise<number> {
+export async function creditEmployee(db: Db, e: { id: string; joiningDate: Date; lastWorkingDate: Date | null }, upToMonth: Month, asOf: Ymd = monthDays(upToMonth).at(-1)!): Promise<number> {
   const year = Number(upToMonth.slice(0, 4));
-  const first = `${upToMonth}-01`;
-  const emps = await db.employee.findMany({ where: { status: { not: 'inactive' }, joiningDate: { lte: dbDate(first) } }, select: { id: true, joiningDate: true, lastWorkingDate: true } });
+  const joined = ymdFromDb(e.joiningDate);
+  if (joined > asOf) return 0;
+  const from = creditFromMonth(joined);
+  const start = from > `${year}-01` ? from : `${year}-01`;
+  if (start > upToMonth) return 0;
+  const quota = await ensureQuota(db, e.id, year);
+  const have = new Set((await db.leaveLedger.findMany({ where: { employeeId: e.id, uniqueKey: { startsWith: `credit:${e.id}:` } }, select: { uniqueKey: true } })).map(r => r.uniqueKey));
   let written = 0;
-  for (const e of emps) {
-    const from = creditFromMonth(ymdFromDb(e.joiningDate));
-    const start = from > `${year}-01` ? from : `${year}-01`;
-    if (start > upToMonth) continue;
-    const quota = await ensureQuota(db, e.id, year);
-    const have = new Set((await db.leaveLedger.findMany({ where: { employeeId: e.id, uniqueKey: { startsWith: `credit:${e.id}:` } }, select: { uniqueKey: true } })).map(r => r.uniqueKey));
-    for (let m = start; m <= upToMonth; m = addMonths(m, 1)) {
-      if (e.lastWorkingDate && ymdFromDb(e.lastWorkingDate) < `${m}-01`) break; // no credit after leaving
-      const n = Number(m.slice(5, 7));
-      for (const [type, perYear] of [['CL', Number(quota.clPerYear)], ['PL', Number(quota.plPerYear)]] as const) {
-        const key = `credit:${e.id}:${type}:${m}`;
-        const share = monthlyShare(perYear, n);
-        if (have.has(key) || share === 0) continue;
-        await addLedger(db, e.id, type, share, 'credit', m, `${m}-01`, null, key);
-        written++;
-      }
+  for (let m = start; m <= upToMonth; m = addMonths(m, 1)) {
+    if (e.lastWorkingDate && ymdFromDb(e.lastWorkingDate) < `${m}-01`) break; // no credit after leaving
+    const n = Number(m.slice(5, 7));
+    const date = joined > `${m}-01` ? joined : `${m}-01`;
+    for (const [type, perYear] of [['CL', Number(quota.clPerYear)], ['PL', Number(quota.plPerYear)]] as const) {
+      const key = `credit:${e.id}:${type}:${m}`;
+      const share = monthlyShare(perYear, n);
+      if (have.has(key) || share === 0) continue;
+      await addLedger(db, e.id, type, share, 'credit', m, date, null, key);
+      written++;
     }
   }
+  return written;
+}
+
+/**
+ * The monthly credit for everyone. Run every night: months missed while the server was down
+ * (or for someone added late) are caught up, within the leave year.
+ */
+export async function creditLeave(db: Db, upToMonth: Month, asOf: Ymd = monthDays(upToMonth).at(-1)!): Promise<number> {
+  const emps = await db.employee.findMany({ where: { status: { not: 'inactive' }, joiningDate: { lte: dbDate(asOf) } }, select: { id: true, joiningDate: true, lastWorkingDate: true } });
+  let written = 0;
+  for (const e of emps) written += await creditEmployee(db, e, upToMonth, asOf);
   return written;
 }
 
@@ -295,13 +309,15 @@ export async function closeLeaveYear(db: Db, year: number): Promise<number> {
 export async function escalateRequests(db: Db): Promise<number> {
   const { escalateAfterWorkingDays } = await getSettings(db);
   const t = today();
-  const [leaves, corrections] = await Promise.all([
+  const [leaves, corrections, wfhs] = await Promise.all([
     db.leaveRequest.findMany({ where: { status: 'pending', escalatedAt: null }, include: leaveInclude }),
     db.correctionRequest.findMany({ where: { status: 'pending', escalatedAt: null }, include: { employee: { select: { id: true, name: true, officeId: true, office: { select: { headEmployeeId: true } } } } } }),
+    db.wfhRequest.findMany({ where: { status: 'pending', escalatedAt: null }, include: { employee: { select: { id: true, name: true, officeId: true, office: { select: { headEmployeeId: true } } } } } }),
   ]);
   const items = [
     ...leaves.map(l => ({ kind: 'leave' as const, id: l.id, createdAt: l.createdAt, e: l.employee, text: what(l), link: '/leave' })),
     ...corrections.map(c => ({ kind: 'correction' as const, id: c.id, createdAt: c.createdAt, e: c.employee, text: `correction for ${fmtDate(ymdFromDb(c.date))}`, link: '/attendance/corrections' })),
+    ...wfhs.map(x => ({ kind: 'wfh' as const, id: x.id, createdAt: x.createdAt, e: x.employee, text: `work from home for ${fmtRange(ymdFromDb(x.fromDate), ymdFromDb(x.toDate))}`, link: '/leave/wfh' })),
   ].filter(x => x.e.office.headEmployeeId && x.e.office.headEmployeeId !== x.e.id); // a head's own request is with the admin already
   if (!items.length) return 0;
   const from = items.reduce((min, x) => (ymd(x.createdAt) < min ? ymd(x.createdAt) : min), t);
@@ -311,6 +327,7 @@ export async function escalateRequests(db: Db): Promise<number> {
   for (const x of items) {
     if (workingDaysElapsed(ymd(x.createdAt), t, calendars.get(x.e.officeId)!) < escalateAfterWorkingDays) continue;
     if (x.kind === 'leave') await db.leaveRequest.update({ where: { id: x.id }, data: { escalatedAt: now() } });
+    else if (x.kind === 'wfh') await db.wfhRequest.update({ where: { id: x.id }, data: { escalatedAt: now() } });
     else await db.correctionRequest.update({ where: { id: x.id }, data: { escalatedAt: now() } });
     await audit(db, null, { action: 'Request escalated', entity: `${x.kind}_request`, entityId: x.id, officeId: x.e.officeId, detail: `${x.e.name}, ${x.text}: no decision after ${escalateAfterWorkingDays} working days` });
     for (const a of admins) await notify(db, a, { type: 'request_escalated', text: `${x.e.name}'s ${x.text} has waited ${escalateAfterWorkingDays} working days for a decision`, link: x.link });

@@ -3,7 +3,7 @@
 import type {
   AuditEntry, Balances, CalendarDay, DayDetail, Employee, EmployeeDetail, EmployeeRow, HalfDay, Holiday, HolidayRow, LeavePreview, LeaveType, LedgerEntry,
   LockSummary, Month, SaturdayOff, MyHome, MyMonth, NewEmployeeInput, Notification, OfficePayroll, OfficeSummary, Page, PayrollData, Payslip, PayslipListItem, RecentPunch,
-  RegisterData, RequestRow, RequestStatus, SearchHit, SessionUser, Settings, TerminalStatus, TodayBoard, UnmatchedPunch, UnregisteredTerminal, Ymd,
+  RegisterData, RequestKind, RequestRow, RequestStatus, SearchHit, SessionUser, Settings, TerminalStatus, TodayBoard, UnmatchedPunch, UnregisteredTerminal, Ymd,
 } from '../types';
 import { ApiError, get, http, list } from './http';
 
@@ -37,13 +37,15 @@ export const api = {
   // Organisation
   // =====================================================================
   offices: () => get<OfficeSummary[]>('/offices'),
-  createOffice: (input: { name: string; address: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff }) => http<{ id: string }>('POST', '/offices', input),
-  updateOffice: (id: string, patch: { name?: string; address?: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff }) => http<void>('PATCH', `/offices/${id}`, patch),
+  createOffice: (input: { name: string; address: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number }) => http<{ id: string }>('POST', '/offices', input),
+  updateOffice: (id: string, patch: { name?: string; address?: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number }) => http<void>('PATCH', `/offices/${id}`, patch),
+  /** Minutes after the office start that still count as on time. The admin, or the head of that office. */
+  setOfficeGrace: (id: string, graceMinutes: number) => http<void>('PUT', `/offices/${id}/grace`, { graceMinutes }),
   setOfficeHead: (officeId: string, employeeId: string) => http<void>('PUT', `/offices/${officeId}/head`, { employeeId }),
   /** Organisation settings, with the office timings added for the rules card. */
   async settings(): Promise<Settings> {
     const [s, offices] = await Promise.all([get<ServerSettings>('/settings'), get<OfficeSummary[]>('/offices').catch(() => [])]);
-    return { ...s, offices: offices.map(o => ({ name: o.name, startTime: o.startTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours, saturdayOff: o.saturdayOff })) };
+    return { ...s, offices: offices.map(o => ({ name: o.name, startTime: o.startTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff })) };
   },
   updateSettings: (patch: Partial<Pick<Settings, 'companyName' | 'defaultClQuota' | 'defaultPlQuota' | 'plCarryMax' | 'escalateAfterWorkingDays'>>) => http<ServerSettings>('PATCH', '/settings', patch),
 
@@ -76,20 +78,24 @@ export const api = {
   unmatchedPunches: (scope: Scope) => list<UnmatchedPunch>('/punches/unmatched', { ...office(scope), pageSize: 100 }),
 
   // =====================================================================
-  // Requests: leave and attendance corrections
+  // Requests: leave, work from home and attendance corrections
   // =====================================================================
-  requests: (q: { scope: Scope; kind?: 'leave' | 'correction'; status?: RequestStatus | 'decided' }) => list<RequestRow>('/requests', { office: q.scope, kind: q.kind, status: q.status }),
+  requests: (q: { scope: Scope; kind?: RequestKind; status?: RequestStatus | 'decided' }) => list<RequestRow>('/requests', { office: q.scope, kind: q.kind, status: q.status }),
   queue: (scope: Scope) => get<RequestRow[]>('/requests/queue', office(scope)),
   myRequests: () => get<RequestRow[]>('/me/requests'),
   leavePreview: (input: LeaveInput) => http<LeavePreview>('POST', '/leave/preview', input, { quiet: true }),
   applyLeave: (input: LeaveInput & { reason: string }) => http<RequestRow>('POST', '/leave', input),
+  /** An employee asks to work from home on these dates. */
+  requestWfh: (input: { from: Ymd; to: Ymd; reason: string }) => http<RequestRow>('POST', '/wfh', input),
+  /** The office head (or the admin) grants work from home directly. */
+  grantWfh: (input: { employeeId: string; from: Ymd; to: Ymd; reason: string }) => http<RequestRow>('POST', '/wfh/grant', input),
   requestCorrection: (input: { date: Ymd; inTime: string | null; outTime: string | null; reason: string }) => http<RequestRow>('POST', '/corrections', input),
   decide: (id: string, decision: 'approved' | 'rejected', comment = '') => http<void>('POST', `/requests/${id}/decision`, { decision, comment }, { quiet: true }),
   /** Within 60 seconds, for the person who decided. */
   undoDecision: (id: string) => http<void>('POST', `/requests/${id}/undo`),
   /** Admin only, until the month is locked. */
   reverseDecision: (id: string, comment: string) => http<void>('POST', `/requests/${id}/reverse`, { comment }),
-  /** The office head (or the admin) cancels leave that was already approved. */
+  /** The office head (or the admin) cancels leave or work from home that was already approved. */
   cancelApprovedLeave: (id: string, comment: string) => http<void>('POST', `/requests/${id}/cancel-approved`, { comment }),
   cancelRequest: (id: string) => http<void>('POST', `/requests/${id}/cancel`),
   undoCancel: (id: string) => http<void>('POST', `/requests/${id}/restore`),

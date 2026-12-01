@@ -1,9 +1,10 @@
-// Leave: requests, the month calendar and the holiday list of each office.
+// Leave: requests, work from home, the month calendar and the holiday list of each office.
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../api';
-import { useHolidays, useLeaveCalendar } from '../../api/hooks';
+import { useEmployees, useHolidays, useLeaveCalendar } from '../../api/hooks';
 import { useAuth } from '../../auth';
-import { dow, fmtDate, fmtMonth, parts, thisMonth, todayYmd } from '../../lib/format';
+import { addDays, dow, fmtDate, fmtMonth, fmtRange, parts, thisMonth, todayYmd } from '../../lib/format';
 import { weeklyOffText } from '../../lib/rules';
 import { useScope } from '../../shared';
 import type { CalendarDay } from '../../types';
@@ -13,15 +14,71 @@ import { RequestsList } from './Attendance';
 export const LeaveRequests = () => <RequestsList kind="leave" title="Leave requests" sub="Paid leave cannot go beyond the balance." />;
 
 // =====================================================================
+/** Work from home: what people asked for, and a button to grant it without a request. */
+export function WfhRequests() {
+  const [granting, setGranting] = useState(false);
+  return (
+    <>
+      <RequestsList kind="wfh" title="Work from home" sub="An approved day counts as present, with no punch needed."
+        actions={<Button variant="primary" icon="plus" onClick={() => setGranting(true)}>Grant work from home</Button>} />
+      <GrantWfh open={granting} onClose={() => setGranting(false)} />
+    </>
+  );
+}
+function GrantWfh({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
+  const { scope } = useScope();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const people = useEmployees(scope);
+  // A head cannot grant their own: that goes to the admin as a request.
+  const list = (people.data ?? []).filter(p => p.status !== 'inactive' && p.id !== user!.employeeId);
+  const blank = () => ({ employeeId: '', from: todayYmd(), to: todayYmd(), reason: '' });
+  const [f, setF] = useState(blank);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) { setWasOpen(open); if (open) setF(blank()); }
+  const refresh = () => qc.invalidateQueries();
+  const act = useAction(async () => {
+    const r = await api.grantWfh(f);
+    onClose(); await refresh();
+    toast.show(`${r.employeeName} works from home ${fmtRange(f.from, f.to)}.`, { undo: async () => { try { await api.undoDecision(r.id); } catch (e) { toast.show(errText(e)); } refresh(); } });
+  });
+  const ready = !!f.employeeId && !!f.from && !!f.to && !!f.reason.trim();
+  return (
+    <Drawer open={open} onClose={onClose} title="Grant work from home" sub="The days count as present. The employee is told at once."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" state={act.state} disabled={!ready} onClick={() => act.run()}>Grant</Button></>}>
+      <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (ready) act.run(); }}>
+        <Field label="Employee">
+          <select className="input" value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>
+            <option value="">Choose a person</option>
+            {list.map(p => <option key={p.id} value={p.id}>{p.name} · {p.code}{scope === 'all' ? ` · ${p.officeName}` : ''}</option>)}
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First day"><input type="date" className="input" value={f.from} onChange={e => setF({ ...f, from: e.target.value, to: e.target.value > f.to ? e.target.value : f.to })} /></Field>
+          <Field label="Last day"><input type="date" className="input" min={f.from} max={addDays(f.from, 30)} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
+        </div>
+        <Field label="Reason" error={act.error} hint="Kept in the audit log and shown to the employee."><input className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} /></Field>
+        <p className="text-[13px] text-slate">Weekly offs and holidays inside the dates stay as they are. Leave already on these dates has to be cancelled first.</p>
+        <button type="submit" className="hidden" />
+      </form>
+    </Drawer>
+  );
+}
+
+// =====================================================================
+const awayText = (t: CalendarDay['people'][number]['type']) => (t === 'UNPAID' ? 'Unpaid leave' : t === 'WFH' ? 'Work from home' : t);
 export function LeaveCalendar() {
   const { scope, label } = useScope();
   const [month, setMonth] = useState(thisMonth);
   const q = useLeaveCalendar(scope, month);
   const today = todayYmd();
   const chip = (p: CalendarDay['people'][number]) => (
-    <span key={p.employeeId} title={`${p.name} · ${p.type === 'UNPAID' ? 'Unpaid leave' : p.type}${p.half ? ', half day' : ''}${p.pending ? ', pending' : ''}`}
-      className={cx('block truncate rounded px-1.5 py-0.5 text-[12px] font-medium', p.pending ? 'border border-dashed border-leave text-leave' : 'bg-leave text-white')}>
-      {p.name.split(' ')[0]} {p.name.split(' ')[1]?.[0]}.{p.half ? ' ½' : ''}
+    <span key={p.employeeId + p.type} title={`${p.name} · ${awayText(p.type)}${p.half ? ', half day' : ''}${p.pending ? ', pending' : ''}`}
+      className={cx('block truncate rounded px-1.5 py-0.5 text-[12px] font-medium', p.type === 'WFH'
+        ? (p.pending ? 'border border-dashed border-present text-present' : 'border border-present text-present')
+        : (p.pending ? 'border border-dashed border-leave text-leave' : 'bg-leave text-white'))}>
+      {p.name.split(' ')[0]} {p.name.split(' ')[1]?.[0]}.{p.half ? ' ½' : ''}{p.type === 'WFH' ? ' · WFH' : ''}
     </span>
   );
   return (
@@ -51,12 +108,12 @@ export function LeaveCalendar() {
                 </div>
               </Card>
               <Card className="md:hidden">
-                {busy.length === 0 ? <Empty icon="calendar" title="No leave this month" /> : (
+                {busy.length === 0 ? <Empty icon="calendar" title="No leave or work from home this month" /> : (
                   <ul className="divide-y divide-mist">
                     {busy.map(d => (
                       <li key={d.date} className="flex gap-3 px-4 py-3">
                         <span className="w-24 shrink-0 font-medium">{fmtDate(d.date)}</span>
-                        <span className="min-w-0 flex-1 space-y-1">{d.holiday && <span className="block text-slate">{d.holiday}</span>}{d.people.map(p => <span key={p.employeeId} className="block">{p.name} <span className="text-slate">· {p.type === 'UNPAID' ? 'Unpaid' : p.type}{p.half ? ', half day' : ''}{p.pending ? ', pending' : ''}</span></span>)}</span>
+                        <span className="min-w-0 flex-1 space-y-1">{d.holiday && <span className="block text-slate">{d.holiday}</span>}{d.people.map(p => <span key={p.employeeId + p.type} className="block">{p.name} <span className="text-slate">· {awayText(p.type)}{p.half ? ', half day' : ''}{p.pending ? ', pending' : ''}</span></span>)}</span>
                       </li>
                     ))}
                   </ul>
@@ -65,9 +122,10 @@ export function LeaveCalendar() {
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-slate">
                 <span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-leave" />Approved leave</span>
                 <span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-dashed border-leave" />Waiting for a decision</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-present" />Work from home</span>
                 <span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-mist" />Weekly off or holiday</span>
               </div>
-              {busy.length === 0 && <p className="mt-3 hidden text-slate md:block">Nobody has leave in {fmtMonth(month)}.</p>}
+              {busy.length === 0 && <p className="mt-3 hidden text-slate md:block">Nobody has leave or work from home in {fmtMonth(month)}.</p>}
             </>
           );
         }}

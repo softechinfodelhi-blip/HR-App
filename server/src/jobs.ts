@@ -16,7 +16,7 @@ const TZ = 'Asia/Kolkata';
 export async function leaveBookkeeping(): Promise<{ yearEnd: number; credits: number }> {
   const date = today();
   const yearEnd = await closeLeaveYear(prisma, Number(date.slice(0, 4)) - 1);
-  const credits = await creditLeave(prisma, monthOf(date));
+  const credits = await creditLeave(prisma, monthOf(date), date);
   return { yearEnd, credits };
 }
 

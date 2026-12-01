@@ -20,7 +20,7 @@ import { liveRoutes } from './routes/live';
 import { notificationRoutes } from './routes/notifications';
 import { officeRoutes } from './routes/offices';
 import { myPayslipRoutes, payrollRoutes, payslipRoutes } from './routes/payroll';
-import { correctionRoutes, leaveRoutes, myRequestRoutes, requestRoutes } from './routes/requests';
+import { correctionRoutes, leaveRoutes, myRequestRoutes, requestRoutes, wfhRoutes } from './routes/requests';
 import { settingsRoutes } from './routes/settings';
 
 export interface AppOptions {
@@ -88,6 +88,7 @@ export function createApp(opts: AppOptions = {}): Express {
   api.use('/requests', requestRoutes());
   api.use('/corrections', correctionRoutes());
   api.use('/leave', leaveRoutes());
+  api.use('/wfh', wfhRoutes());
   api.use('/notifications', notificationRoutes());
   api.use('/holidays', holidayRoutes());
   api.use('/me', meRoutes());
