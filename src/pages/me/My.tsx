@@ -227,7 +227,7 @@ export function ApplyLeave() {
             )}
             {f.type === 'UNPAID' && pv && <div className="text-right text-[13px] text-slate">Unpaid leave reduces salary<br />by one day rate per day.</div>}
           </div>
-          <p className={cx('mt-2 text-[13px]', pv && !pv.ok ? 'text-absent' : 'text-slate')}>{pv?.message ?? 'Sundays, the 2nd and 4th Saturday and holidays are not counted.'}</p>
+          <p className={cx('mt-2 text-[13px]', pv && !pv.ok ? 'text-absent' : 'text-slate')}>{pv?.message ?? 'Weekly offs and holidays are not counted.'}</p>
         </Card>
         <Field label="Reason" error={act.error}><textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="A short note for your office head" /></Field>
         <Button variant="primary" type="submit" state={act.state} disabled={!pv?.ok} className="w-full">Send request</Button>

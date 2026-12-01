@@ -2,7 +2,7 @@
 // and write by calling these directly.
 import type {
   AuditEntry, Balances, CalendarDay, DayDetail, Employee, EmployeeDetail, EmployeeRow, HalfDay, Holiday, HolidayRow, LeavePreview, LeaveType, LedgerEntry,
-  LockSummary, Month, MyHome, MyMonth, NewEmployeeInput, Notification, OfficePayroll, OfficeSummary, Page, PayrollData, Payslip, PayslipListItem, RecentPunch,
+  LockSummary, Month, SaturdayOff, MyHome, MyMonth, NewEmployeeInput, Notification, OfficePayroll, OfficeSummary, Page, PayrollData, Payslip, PayslipListItem, RecentPunch,
   RegisterData, RequestRow, RequestStatus, SearchHit, SessionUser, Settings, TerminalStatus, TodayBoard, UnmatchedPunch, UnregisteredTerminal, Ymd,
 } from '../types';
 import { ApiError, get, http, list } from './http';
@@ -37,13 +37,13 @@ export const api = {
   // Organisation
   // =====================================================================
   offices: () => get<OfficeSummary[]>('/offices'),
-  createOffice: (input: { name: string; address: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number }) => http<{ id: string }>('POST', '/offices', input),
-  updateOffice: (id: string, patch: { name?: string; address?: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number }) => http<void>('PATCH', `/offices/${id}`, patch),
+  createOffice: (input: { name: string; address: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff }) => http<{ id: string }>('POST', '/offices', input),
+  updateOffice: (id: string, patch: { name?: string; address?: string; startTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff }) => http<void>('PATCH', `/offices/${id}`, patch),
   setOfficeHead: (officeId: string, employeeId: string) => http<void>('PUT', `/offices/${officeId}/head`, { employeeId }),
   /** Organisation settings, with the office timings added for the rules card. */
   async settings(): Promise<Settings> {
     const [s, offices] = await Promise.all([get<ServerSettings>('/settings'), get<OfficeSummary[]>('/offices').catch(() => [])]);
-    return { ...s, offices: offices.map(o => ({ name: o.name, startTime: o.startTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours })) };
+    return { ...s, offices: offices.map(o => ({ name: o.name, startTime: o.startTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours, saturdayOff: o.saturdayOff })) };
   },
   updateSettings: (patch: Partial<Pick<Settings, 'companyName' | 'defaultClQuota' | 'defaultPlQuota' | 'plCarryMax' | 'escalateAfterWorkingDays'>>) => http<ServerSettings>('PATCH', '/settings', patch),
 

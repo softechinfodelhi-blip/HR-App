@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { useHolidays, useLeaveCalendar } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { dow, fmtDate, fmtMonth, parts, thisMonth, todayYmd } from '../../lib/format';
+import { weeklyOffText } from '../../lib/rules';
 import { useScope } from '../../shared';
 import type { CalendarDay } from '../../types';
 import { Button, Card, cx, Drawer, Empty, errText, Field, Load, MonthPicker, PageTitle, Segmented, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -91,9 +92,14 @@ export function Holidays() {
     catch (e) { toast.show(errText(e)); }
   };
   const today = todayYmd();
+  // The weekly offs of the offices in view: one line when they agree, otherwise one per office.
+  const shown = scope === 'all' ? offices : offices.filter(o => o.id === scope);
+  const offText = new Set(shown.map(o => o.saturdayOff)).size <= 1
+    ? `${weeklyOffText(shown[0]?.saturdayOff)} are always off.`
+    : `Always off: ${shown.map(o => `${o.name}, ${weeklyOffText(o.saturdayOff)}`).join('; ')}.`;
   return (
     <div>
-      <PageTitle title={`Holidays ${year}`} sub={`${label} · Sundays and the 2nd and 4th Saturday are always off.`}
+      <PageTitle title={`Holidays ${year}`} sub={`${label} · ${offText}`}
         actions={<Button variant="primary" icon="plus" onClick={() => { setF(blank()); setAdding(true); }}>Add a date</Button>} />
       <Load q={q} skeleton={<SkeletonRows rows={6} />}>
         {rows => (

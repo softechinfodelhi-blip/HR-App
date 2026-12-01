@@ -5,8 +5,9 @@ import { api } from '../../api';
 import { useEmployee, useEmployees, useLedger, useOffices, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, todayYmd } from '../../lib/format';
+import { SATURDAY_OPTIONS, weeklyOffText } from '../../lib/rules';
 import { RequestStatus, useScope } from '../../shared';
-import type { EmployeeDetail, EmployeeRow, NewEmployeeInput, OfficeSummary } from '../../types';
+import type { EmployeeDetail, EmployeeRow, NewEmployeeInput, OfficeSummary, SaturdayOff } from '../../types';
 import { Avatar, Banner, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
 
 const today = todayYmd;
@@ -364,7 +365,7 @@ export function Offices() {
   const toast = useToast();
   // `edit` is an office being changed, or 'new' for the Add office drawer.
   const [edit, setEdit] = useState<OfficeSummary | 'new' | null>(null);
-  const blankOffice = { name: '', address: '', startTime: '09:00', fullDayHours: 9, minHalfDayHours: 4.5 };
+  const blankOffice = { name: '', address: '', startTime: '09:00', fullDayHours: 9, minHalfDayHours: 4.5, saturdayOff: 'second_fourth' as SaturdayOff };
   const [form, setForm] = useState(blankOffice);
   const saveAct = useAction(async () => {
     if (edit === 'new') await api.createOffice(form); else await api.updateOffice((edit as OfficeSummary).id, form);
@@ -388,13 +389,14 @@ export function Offices() {
               <Card key={o.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div><h2 className="font-serif text-xl font-semibold">{o.name}</h2><p className="text-[13px] text-slate">{o.address}</p></div>
-                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, startTime: o.startTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours }); setEdit(o); }}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, startTime: o.startTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, saturdayOff: o.saturdayOff }); setEdit(o); }}>Edit</Button>
                 </div>
                 <div className="mt-4 flex items-center gap-4 text-[13px]">
                   <span><span className="font-serif text-2xl font-semibold tnum">{o.headcount}</span> people</span>
                   <span className="flex items-center gap-1.5 text-slate"><span className={cx('h-2 w-2 rounded-full', o.terminal?.online ? 'anim-pulse bg-present' : 'bg-absent')} />{o.terminal ? `Terminal ${o.terminal.online ? 'online' : 'offline'}` : 'No terminal yet'}</span>
                 </div>
                 <p className="mt-2 text-[13px] text-slate">Starts {fmtTime(o.startTime)} · full day {fmtNum(o.fullDayHours)} h · half day {fmtNum(o.halfDayHours)} h</p>
+                <p className="text-[13px] text-slate">Off on {weeklyOffText(o.saturdayOff)}</p>
                 <Field label="Office head" className="mt-4">
                   <select className="input" value={o.headId ?? ''} onChange={e => changeHead(o, e.target.value)}>
                     {!o.headId && <option value="">Choose a head</option>}
@@ -419,8 +421,11 @@ export function Offices() {
             <Field label="Full day (hours)"><input type="number" min={1} step={0.5} className="input tnum" value={form.fullDayHours} onChange={e => setForm({ ...form, fullDayHours: Number(e.target.value) })} /></Field>
             <Field label="Half day (hours)"><input type="number" min={0.5} step={0.5} className="input tnum" value={form.minHalfDayHours} onChange={e => setForm({ ...form, minHalfDayHours: Number(e.target.value) })} /></Field>
           </div>
+          <Field label="Saturdays off" hint="Sundays are always off. For a one-off change, add the date under Leave, Holidays.">
+            <Segmented value={form.saturdayOff} onChange={saturdayOff => setForm({ ...form, saturdayOff })} options={SATURDAY_OPTIONS} />
+          </Field>
           {saveAct.error && <p className="anim-fade-up text-absent" role="alert">{saveAct.error}</p>}
-          <p className="text-[13px] text-slate">A change to the hours applies to months that are not locked yet.</p>
+          <p className="text-[13px] text-slate">A change to the hours or the Saturdays applies to every month that is not locked yet, including past ones. Lock past months first if they should keep the old rule.</p>
         </div>
       </Drawer>
     </div>

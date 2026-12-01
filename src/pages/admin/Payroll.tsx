@@ -5,6 +5,7 @@ import { api } from '../../api';
 import { useAudit, useLockSummary, usePayroll, usePayrollOverview, usePayslip, usePayslips, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDays, fmtMoney, fmtMonth, fmtMonthName, fmtNum, fmtTime, monthDays, monthOf, nowLocal, thisMonth } from '../../lib/format';
+import { weeklyOffText, workingWeekText } from '../../lib/rules';
 import { DayDrawer, PayslipSheet, RequestItem, useScope } from '../../shared';
 import type { PayrollData, Settings } from '../../types';
 import { Avatar, Bar, Banner, Button, Card, CountUp, cx, Empty, errText, HoldButton, Icon, Load, MonthPicker, PageTitle, SectionTitle, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -335,6 +336,12 @@ function officeRuleLines(offices: Settings['offices']): [string, string][] {
   ];
 }
 
+/** The working week: one line when every office has the same Saturdays off, otherwise one per office. */
+function workingWeekLines(offices: Settings['offices']): [string, string][] {
+  if (new Set(offices.map(o => o.saturdayOff)).size <= 1) return [['Working week', workingWeekText(offices[0]?.saturdayOff)]];
+  return [['Working week', offices.map(o => `${o.name}: ${weeklyOffText(o.saturdayOff)} off`).join('. ') + '.']];
+}
+
 export function Organisation() {
   const q = useSettings();
   const toast = useToast();
@@ -368,14 +375,14 @@ export function Organisation() {
               <Card className="divide-y divide-mist">
                 {[
                   ...officeRuleLines(s.offices),
-                  ['Working week', 'Monday to Saturday. Sundays and the 2nd and 4th Saturday are off.'],
+                  ...workingWeekLines(s.offices),
                   ['Leave credit', '1/12 of the yearly quota on the 1st of each month.'],
                   ['Year end', `CL lapses. PL carries over, up to ${s.plCarryMax} days.`],
                   ['Escalation', `A request pending ${s.escalateAfterWorkingDays} working days also goes to the admin.`],
                   ['Month lock', 'Each head locks their office. Missing punches block the lock. Only the admin can unlock.'],
                 ].map(([k, t]) => <div key={k} className="flex gap-4 px-4 py-3"><span className="w-32 shrink-0 font-medium">{k}</span><span className="text-slate">{t}</span></div>)}
               </Card>
-              <p className="mt-2 text-[13px] text-slate">Office hours are set per office, under People, Offices and heads. The other rules are fixed in the system, so past months stay consistent.</p>
+              <p className="mt-2 text-[13px] text-slate">Office hours and Saturdays off are set per office, under People, Offices and heads. The other rules are fixed in the system, so past months stay consistent.</p>
             </section>
           </div>
         )}

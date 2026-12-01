@@ -126,6 +126,18 @@ describe('asking for leave', () => {
     expect((await preview({})).body).toMatchObject({ ok: false, message: 'Pick the dates.' });
     expect((await preview({ type: 'UNPAID', from: '2026-11-18', to: '2026-11-19' })).body).toEqual({ days: 2, ok: true, message: null, balance: null, balanceAfter: null });
   });
+  it("follows the office's Saturdays off", async () => {
+    await give(w.priya.id, 10, 10);
+    const priya = await signIn(w.priya.email);
+    const preview = (body: object) => priya.post('/api/leave/preview').send({ type: 'CL', halfDay: 'none', ...body });
+    // Fri 20 to Mon 23 Nov. Sat 21 is the 3rd Saturday, Sun 22 is off.
+    expect((await preview({ from: '2026-11-20', to: '2026-11-23' })).body).toMatchObject({ days: 3 });
+    await prisma.office.update({ where: { id: w.o1.id }, data: { saturdayOff: 'all' } });
+    expect((await preview({ from: '2026-11-20', to: '2026-11-23' })).body).toMatchObject({ days: 2 });
+    // Sat 14 is the 2nd Saturday: worked when the office has no Saturdays off.
+    await prisma.office.update({ where: { id: w.o1.id }, data: { saturdayOff: 'none' } });
+    expect((await preview({ from: '2026-11-13', to: '2026-11-16' })).body).toMatchObject({ days: 3 });
+  });
 
   it('paid leave cannot go past the balance: the rest has to be unpaid', async () => {
     await give(w.priya.id, 1.5, 0);

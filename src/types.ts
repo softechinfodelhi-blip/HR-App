@@ -20,14 +20,16 @@ export interface Settings {
 }
 
 /** Set per office: when the day starts and how many hours make a full or half day. */
-export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; }
+export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; saturdayOff: SaturdayOff; }
+/** Which Saturdays an office has off. Sundays are always off. */
+export type SaturdayOff = 'second_fourth' | 'all' | 'none';
 
 export interface TerminalStatus { id: string; officeId: string; officeName: string; name: string; serial: string; online: boolean; lastSeen: LocalDateTime | null; punchesToday: number; }
 export interface UnregisteredTerminal { serial: string; firstSeen: LocalDateTime; lastSeen: LocalDateTime; requests: number; }
 export interface UnmatchedPunch { id: string; terminalUserId: string; at: LocalDateTime; receivedAt: LocalDateTime; terminalName: string; officeId: string; officeName: string; }
 export interface RecentPunch { at: LocalDateTime; employeeId: string | null; name: string; terminalUserId: string; terminalName: string; matched: boolean; other: boolean; }
 
-export interface Office { id: string; number: number; name: string; address: string; startTime: string; fullDayHours: number; halfDayHours: number; headId: string | null; }
+export interface Office { id: string; number: number; name: string; address: string; startTime: string; fullDayHours: number; halfDayHours: number; saturdayOff: SaturdayOff; headId: string | null; }
 export interface OfficeSummary extends Office { headName: string | null; headcount: number; terminal: TerminalStatus | null; }
 
 export interface Employee {

@@ -425,7 +425,7 @@ components:
       properties: { companyName: { type: string }, startTime: { type: string }, fullDayHours: { type: number }, halfDayHours: { type: number }, escalateAfterWorkingDays: { type: integer }, plCarryMax: { type: integer }, defaultClQuota: { type: number }, defaultPlQuota: { type: number } }
     Office:
       type: object
-      properties: { id: { type: string }, name: { type: string }, address: { type: string }, headId: { type: string, nullable: true } }
+      properties: { id: { type: string }, name: { type: string }, address: { type: string }, saturdayOff: { type: string, enum: [second_fourth, all, none], description: 'Which Saturdays are off. Sundays are always off.' }, headId: { type: string, nullable: true } }
     TerminalStatus:
       type: object
       properties: { id: { type: string }, officeId: { type: string }, officeName: { type: string }, name: { type: string }, serial: { type: string }, online: { type: boolean }, lastSeen: { $ref: '#/components/schemas/LocalDateTime' }, punchesToday: { type: integer } }

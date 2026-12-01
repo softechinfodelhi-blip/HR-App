@@ -256,9 +256,9 @@ minutes apart count as one. On a working day, in this order:
 6. under 9 hours: half day (short hours)
 7. otherwise present
 
-Sundays and the 2nd and 4th Saturday are off. Office holidays are off. A calendar override wins over
-both. An approved half-day CL or PL lifts a half day to full pay. The office start time and hours are
-set per office.
+Sundays are off. Each office chooses its Saturdays off: the 2nd and 4th (the default), every Saturday,
+or none. Office holidays are off. A calendar override wins over both. An approved half-day CL or PL
+lifts a half day to full pay. The office start time, hours and Saturdays off are set per office.
 
 **Leave.** A balance is only ever the sum of the leave ledger. 1/12 of the yearly quota is credited on
 the 1st of each month. On 31 December CL goes to zero and PL carries over up to the cap (30).

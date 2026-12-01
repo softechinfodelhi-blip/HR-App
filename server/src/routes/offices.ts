@@ -4,17 +4,21 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { audit, diff } from '../lib/audit';
 import { fail } from '../lib/errors';
+import { publish } from '../lib/live';
 import { notify } from '../lib/notify';
+import { today } from '../lib/time';
 import { parse, zHhmm, zUuid } from '../lib/validate';
 import { actorOf, requireAdmin, requireAuth } from '../middleware/auth';
 import { terminalStatuses } from '../services/devices';
 
+const zSaturdayOff = z.enum(['second_fourth', 'all', 'none'], { message: 'Choose which Saturdays are off.' });
 const zOffice = z.object({
   name: z.string().trim().min(1, 'Give the office a name.').max(100),
   address: z.string().trim().max(300).default(''),
   startTime: zHhmm.default('09:00'),
   fullDayHours: z.coerce.number().min(1, 'Full day hours must be at least 1.').max(24).default(9),
   minHalfDayHours: z.coerce.number().min(0.5, 'Half day hours must be at least 0.5.').max(24).default(4.5),
+  saturdayOff: zSaturdayOff.default('second_fourth'),
 });
 const hoursOk = (o: { fullDayHours: number; minHalfDayHours: number }) => o.minHalfDayHours < o.fullDayHours || fail(422, 'Half day hours must be less than full day hours.');
 
@@ -32,7 +36,7 @@ export function officeRoutes(): Router {
     const terminals = await terminalStatuses(prisma, a.role === 'admin' ? {} : { officeId: a.officeId! });
     res.json(offices.map(o => ({
       id: o.id, number: o.number, name: o.name, address: o.address, startTime: o.startTime,
-      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours),
+      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff,
       headId: o.headEmployeeId, headName: o.head?.name ?? null, headcount: o._count.employees,
       terminal: terminals.find(t => t.officeId === o.id) ?? null,
     })));
@@ -55,9 +59,9 @@ export function officeRoutes(): Router {
   r.patch('/:id', requireAdmin, async (req, res) => {
     const a = actorOf(req);
     const id = parse(zUuid, req.params.id);
-    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), startTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional() }), req.body);
+    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), startTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional(), saturdayOff: zSaturdayOff.optional() }), req.body);
     const o = (await prisma.office.findUnique({ where: { id } })) ?? fail(404, 'Office was not found.');
-    const before = { name: o.name, address: o.address, startTime: o.startTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours) };
+    const before = { name: o.name, address: o.address, startTime: o.startTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff };
     const d = diff(before, patch);
     hoursOk({ ...before, ...d.new });
     if (d.changed.length) {
@@ -65,6 +69,8 @@ export function officeRoutes(): Router {
         await tx.office.update({ where: { id }, data: d.new });
         await audit(tx, a, { action: 'Office updated', entity: 'office', entityId: id, officeId: id, detail: `${patch.name ?? o.name}: ${d.changed.join(', ')}`, old: d.old, new: d.new });
       });
+      // Open months are computed from the calendar, so a new Saturday rule shows at once. Tell open screens to reload.
+      if (d.changed.includes('saturdayOff')) publish({ type: 'day', officeIds: [id], data: { date: today() } });
     }
     res.status(204).end();
   });

@@ -53,6 +53,13 @@ enum HalfDay {
   second
 }
 
+/// Which Saturdays an office has off. Sundays are always off.
+enum SaturdayOff {
+  second_fourth
+  all
+  none
+}
+
 enum OverrideKind {
   working
   off
@@ -71,6 +78,7 @@ model Office {
   startTime       String   @default("09:00") @map("start_time") @db.VarChar(5)
   fullDayHours    Decimal  @default(9) @map("full_day_hours") @db.Decimal(4, 2)
   minHalfDayHours Decimal  @default(4.5) @map("min_half_day_hours") @db.Decimal(4, 2)
+  saturdayOff     SaturdayOff @default(second_fourth) @map("saturday_off")
   headEmployeeId  String?  @unique @map("head_employee_id") @db.Uuid
   nextEmployeeSeq Int      @default(1) @map("next_employee_seq")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
