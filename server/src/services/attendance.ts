@@ -8,7 +8,7 @@ import { Prisma, type Db } from '../db';
 import { publish } from '../lib/live';
 import { notify, adminUserIds, headUserId } from '../lib/notify';
 import { addDays, dateRange, dbDate, hhmmOf, istToUtc, monthDays, monthOf, now, secondsOfDay, today, ymdFromDb, ymdOf, type Month, type Ymd } from '../lib/time';
-import { dayKind, loadCalendars } from './calendar';
+import { dayKind, loadCalendars, type SaturdayOff } from './calendar';
 import { classifyDay, countDays, type DayResult, type OfficeRules } from './day-rules';
 
 /** The 23:55 job closes the day. After that, today is judged like a past day. */
@@ -22,10 +22,10 @@ const toMin = (hhmm: string | null) => (hhmm === null ? null : toSec(hhmm) / 60)
 type OfficeHours = { startTime: string; fullDayHours: Prisma.Decimal | number; minHalfDayHours: Prisma.Decimal | number; graceMinutes?: number };
 export const rulesOf = (o: OfficeHours): OfficeRules =>
   ({ startSec: toSec(o.startTime), graceSec: (o.graceMinutes ?? 0) * 60, fullDayMin: Math.round(Number(o.fullDayHours) * 60), halfDayMin: Math.round(Number(o.minHalfDayHours) * 60) });
-/** An office's timings as the screens show them. */
-export const timingsOf = (o: OfficeHours) =>
-  ({ startTime: o.startTime, fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes ?? 0 });
-export const timingsSelect = { startTime: true, fullDayHours: true, minHalfDayHours: true, graceMinutes: true } satisfies Prisma.OfficeSelect;
+/** An office's timings, grace time and Saturdays off, as the screens show them. */
+export const timingsOf = (o: OfficeHours & { saturdayOff: SaturdayOff }) =>
+  ({ startTime: o.startTime, fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes ?? 0, saturdayOff: o.saturdayOff });
+export const timingsSelect = { startTime: true, fullDayHours: true, minHalfDayHours: true, graceMinutes: true, saturdayOff: true } satisfies Prisma.OfficeSelect;
 
 /** Employees who were employed on at least one day of the span and are not switched off without an end date. */
 export function employedWhere(from: Ymd, to: Ymd): Prisma.EmployeeWhereInput {

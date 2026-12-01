@@ -165,9 +165,13 @@ describe('offices and settings (admin)', () => {
     expect(c.status).toBe(201);
     expect((await admin.patch(`/api/offices/${c.body.id}`).send({ startTime: '09:30' })).status).toBe(204);
     expect((await admin.patch(`/api/offices/${c.body.id}`).send({ minHalfDayHours: 10 })).status).toBe(422);
+    expect((await admin.patch(`/api/offices/${c.body.id}`).send({ saturdayOff: 'all' })).status).toBe(204);
+    expect((await admin.patch(`/api/offices/${c.body.id}`).send({ saturdayOff: 'first_third' })).status).toBe(422);
+    expect((await head.patch(`/api/offices/${w.o1.id}`).send({ saturdayOff: 'all' })).status).toBe(403);
     const list = (await admin.get('/api/offices')).body;
     expect(list).toHaveLength(3);
-    expect(list[2]).toMatchObject({ name: 'Office 3', address: 'Gurugram', startTime: '09:30', fullDayHours: 9, halfDayHours: 4.5, headId: null, headcount: 0 });
+    expect(list[2]).toMatchObject({ name: 'Office 3', address: 'Gurugram', startTime: '09:30', fullDayHours: 9, halfDayHours: 4.5, saturdayOff: 'all', headId: null, headcount: 0 });
+    expect(list[0]).toMatchObject({ saturdayOff: 'second_fourth' });
     expect(list[0]).toMatchObject({ headName: 'Vikram Singh', headcount: 3 });
   });
 

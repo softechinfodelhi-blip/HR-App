@@ -229,7 +229,7 @@ export function ApplyLeave() {
             )}
             {f.type === 'UNPAID' && pv && <div className="text-right text-[13px] text-slate">Unpaid leave reduces salary<br />by one day rate per day.</div>}
           </div>
-          <p className={cx('mt-2 text-[13px]', pv && !pv.ok ? 'text-absent' : 'text-slate')}>{pv?.message ?? 'Sundays, the 2nd and 4th Saturday and holidays are not counted.'}</p>
+          <p className={cx('mt-2 text-[13px]', pv && !pv.ok ? 'text-absent' : 'text-slate')}>{pv?.message ?? 'Weekly offs and holidays are not counted.'}</p>
         </Card>
         <Field label="Reason" error={act.error}><textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="A short note for your office head" /></Field>
         <Button variant="primary" type="submit" state={act.state} disabled={!pv?.ok} className="w-full">Send request</Button>
@@ -265,7 +265,7 @@ export function ApplyWfh() {
           <Field label="First day"><input type="date" className="input" value={f.from} onChange={e => setF({ ...f, from: e.target.value, to: e.target.value > f.to ? e.target.value : f.to })} /></Field>
           <Field label="Last day"><input type="date" className="input" min={f.from} max={addDays(f.from, 30)} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
         </div>
-        <Card className="p-4 text-[13px] text-slate">Once approved, each working day in these dates counts as present and is paid in full. You do not punch at the terminal. Sundays, the 2nd and 4th Saturday and holidays stay as they are, and your leave balance is not touched.</Card>
+        <Card className="p-4 text-[13px] text-slate">Once approved, each working day in these dates counts as present and is paid in full. You do not punch at the terminal. Your office's weekly offs and holidays stay as they are, and your leave balance is not touched.</Card>
         <Field label="Reason" error={act.error}><textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="A short note for your office head" /></Field>
         <Button variant="primary" type="submit" state={act.state} disabled={!f.from || !f.to || !f.reason.trim()} className="w-full">Send request</Button>
       </form>

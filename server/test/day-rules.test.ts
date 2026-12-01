@@ -213,16 +213,29 @@ describe('monthly counts', () => {
 
 describe('office calendar', () => {
   const cal = (holidays: Record<string, string> = {}, overrides: Record<string, 'working' | 'off'> = {}): OfficeCalendar => ({
-    holidays: new Map(Object.entries(holidays)), overrides: new Map(Object.entries(overrides).map(([d, kind]) => [d, { kind, name: '' }])),
+    saturdays: 'second_fourth', holidays: new Map(Object.entries(holidays)), overrides: new Map(Object.entries(overrides).map(([d, kind]) => [d, { kind, name: '' }])),
   });
+  const off = (d: string) => isWeeklyOff(d);
   it('Monday to Saturday are working days, except the 2nd and 4th Saturday. Sunday is off', () => {
     // November 2026: Saturdays are the 7th, 14th, 21st and 28th. Sundays are the 1st, 8th, 15th, 22nd and 29th.
-    expect(['2026-11-07', '2026-11-14', '2026-11-21', '2026-11-28'].map(isWeeklyOff)).toEqual([false, true, false, true]);
-    expect(['2026-11-01', '2026-11-08', '2026-11-29'].every(isWeeklyOff)).toBe(true);
-    expect(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].some(isWeeklyOff)).toBe(false);
+    expect(['2026-11-07', '2026-11-14', '2026-11-21', '2026-11-28'].map(off)).toEqual([false, true, false, true]);
+    expect(['2026-11-01', '2026-11-08', '2026-11-29'].every(off)).toBe(true);
+    expect(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].some(off)).toBe(false);
     // A month with five Saturdays: the 5th one is worked (October 2026: 3, 10, 17, 24, 31).
-    expect(['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24', '2026-10-31'].map(isWeeklyOff)).toEqual([false, true, false, true, false]);
+    expect(['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24', '2026-10-31'].map(off)).toEqual([false, true, false, true, false]);
     expect(workingDates('2026-11-01', '2026-11-30', emptyCalendar())).toHaveLength(23);
+  });
+  it('each office chooses its Saturdays off. Sunday is always off', () => {
+    const sats = ['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24', '2026-10-31'];
+    expect(sats.map(d => isWeeklyOff(d, 'all'))).toEqual([true, true, true, true, true]);
+    expect(sats.map(d => isWeeklyOff(d, 'none'))).toEqual([false, false, false, false, false]);
+    expect(sats.map(d => isWeeklyOff(d, 'second_fourth'))).toEqual([false, true, false, true, false]);
+    expect(['all', 'none', 'second_fourth'].every(s => isWeeklyOff('2026-11-08', s as 'all'))).toBe(true);
+    // November 2026: 21 weekdays, 4 Saturdays.
+    expect(workingDates('2026-11-01', '2026-11-30', emptyCalendar('all'))).toHaveLength(21);
+    expect(workingDates('2026-11-01', '2026-11-30', emptyCalendar('none'))).toHaveLength(25);
+    // An override still wins: a worked Saturday in an office that has every Saturday off.
+    expect(dayKind('2026-11-07', { ...emptyCalendar('all'), overrides: new Map([['2026-11-07', { kind: 'working', name: '' }]]) }).kind).toBe('working');
   });
   it('an office holiday is off', () => {
     expect(dayKind('2026-11-09', cal({ '2026-11-09': 'Diwali' }))).toEqual({ kind: 'holiday', name: 'Diwali' });

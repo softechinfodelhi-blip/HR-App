@@ -390,8 +390,9 @@ Calendar for an office and a date, in this order:
 
 1. A `working` entry in `holidays` for that office makes it a working day.
 2. A `holiday` entry makes it a holiday.
-3. Sunday, or the 2nd or 4th Saturday of the month, is a weekly off.
-4. Otherwise it is a working day (Monday to Saturday).
+3. Sunday is a weekly off. So is a Saturday the office has off (`offices.saturday_off`):
+   `second_fourth` (the default) the 2nd and 4th Saturday of the month, `all` every Saturday, `none` no Saturday.
+4. Otherwise it is a working day.
 
 Status for an employee on a working day:
 
