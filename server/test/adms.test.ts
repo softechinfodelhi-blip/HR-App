@@ -199,6 +199,16 @@ describe('app side: terminals, unmatched punches, live board', () => {
     expect((await head.get('/api/punches/unmatched')).body.total).toBe(0);
   });
 
+  it('matches a terminal user id with letters and symbols, such as CF-E03-002', async () => {
+    const head = await signIn(w.head1.email);
+    expect((await head.patch(`/api/employees/${w.aarav.id}`).send({ terminalUserId: 'cf-e03-002' })).status).toBe(204);
+    expect((await prisma.employee.findUnique({ where: { id: w.aarav.id } }))?.terminalUserId).toBe('CF-E03-002');
+    await post('SN001', line('CF-E03-002', '2026-11-23 09:00:10'));
+    expect((await head.get('/api/punches/unmatched')).body.total).toBe(0);
+    expect((await head.get('/api/devices/punches')).body.items[0]).toMatchObject({ name: 'Aarav Mehta', terminalUserId: 'CF-E03-002' });
+    expect((await head.patch(`/api/employees/${w.aarav.id}`).send({ terminalUserId: 'CF E03' })).status).toBe(400);
+  });
+
   it('lists the latest punches and flags one made at another office', async () => {
     await post('SN001', line(w.priya.terminalUserId!, '2026-11-23 09:00:10'));
     await post('SN002', line(w.aarav.terminalUserId!, '2026-11-23 10:30:00')); // Office 1's Aarav at Office 2's door
