@@ -8,7 +8,7 @@ import { useAuth } from './auth';
 import { fmtDateTime } from './lib/format';
 import { ScopeCtx } from './shared';
 import type { SearchHit } from './types';
-import { Avatar, cx, Icon, useDismiss } from './ui';
+import { Avatar, cx, Icon, Logo, useDismiss } from './ui';
 
 const NAV = [
   { key: '', label: 'Home', to: '/', icon: 'home' },
@@ -52,9 +52,10 @@ export function AdminLayout() {
       <div className="min-h-full lg:pl-60">
         {/* Sidebar: five categories only */}
         <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-ink text-white lg:flex">
-          <div className="px-6 pb-6 pt-7">
+          <div className="px-6 pb-6 pt-6">
+            <Link to="/" aria-label="SBM Management home" className="mb-3 inline-block"><Logo height={64} /></Link>
             <div className="font-serif text-xl font-semibold leading-tight">SBM Management</div>
-            <div className="mt-0.5 text-[13px] text-white/60">{u.role === 'admin' ? 'Admin' : `${u.officeName} · Office head`}</div>
+            <div className="mt-0.5 truncate text-[13px] text-white/60">{u.role === 'admin' ? 'Admin' : `${u.officeName} · Office head`}</div>
           </div>
           <nav className="flex-1 space-y-1 px-3">
             {NAV.map(n => {
@@ -73,7 +74,7 @@ export function AdminLayout() {
 
         <header className="no-print sticky top-0 z-20 border-b border-mist bg-ivory/95 backdrop-blur">
           <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 lg:px-8">
-            <span className="font-serif text-lg font-semibold lg:hidden">SBM</span>
+            <Link to="/" className="lg:hidden" aria-label="SBM Management home"><Logo height={40} /></Link>
             <button onClick={() => setSearching(true)} className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate bg-white px-3 text-left text-slate transition-colors hover:border-ink sm:max-w-sm">
               <Icon name="search" size={16} /><span className="flex-1 truncate">Search people, dates and screens</span><kbd className="hidden rounded border border-mist px-1.5 text-[11px] sm:block">Ctrl K</kbd>
             </button>
@@ -239,7 +240,7 @@ export function EmployeeLayout() {
     <div className="min-h-full">
       <header className="no-print sticky top-0 z-20 border-b border-mist bg-ivory/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-xl items-center gap-2 px-4">
-          <Link to="/me" className="flex-1 font-serif text-lg font-semibold">SBM Management</Link>
+          <Link to="/me" className="flex min-w-0 flex-1 items-center gap-2 font-serif text-lg font-semibold"><Logo height={36} /><span className="truncate">SBM Management</span></Link>
           <Bell />
           <ProfileMenu employee />
         </div>
