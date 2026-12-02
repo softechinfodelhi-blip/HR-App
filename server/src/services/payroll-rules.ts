@@ -45,10 +45,14 @@ export function payrollRow(e: { id: string; name: string; code: string; designat
   // Joined or left mid-month: only the calendar days of employment are paid, at this month's day rate.
   if (after > 0) r.trace.push({ date: days[days.length - after].date, label: `After the last working date (${after} calendar ${after === 1 ? 'day' : 'days'})`, unpaid: after });
   if (before > 0) r.trace.unshift({ date: days[0].date, label: `Before joining (${before} calendar ${before === 1 ? 'day' : 'days'})`, unpaid: before });
+  return { ...r, ...payFor(salary, calendarDays, r.unpaidDays) };
+}
+
+/** Day rate, deduction and net for a salary over a month's unpaid days. Also re-prices a locked payslip after a salary change. */
+export function payFor(salary: number, calendarDays: number, unpaidDays: number): { dayRate: number; deduction: number; net: number } {
   // The exact day rate is used for the sum. Only the result is rounded, to the nearest rupee.
-  r.net = Math.max(0, Math.round(salary - (salary / calendarDays) * r.unpaidDays));
-  r.deduction = round2(salary - r.net);
-  return r;
+  const net = Math.max(0, Math.round(salary - (salary / calendarDays) * unpaidDays));
+  return { dayRate: round2(salary / calendarDays), deduction: round2(salary - net), net };
 }
 
 export function totalsOf(rows: PayrollRow[]): PayrollTotals {

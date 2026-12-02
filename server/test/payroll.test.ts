@@ -263,13 +263,43 @@ describe('a locked month', () => {
     expect((await head.post(`/api/employees/${w.priya.id}/salary`).send({ amount: 99999, effectiveMonth: '2026-11' })).status).toBe(409);
     expect((await head.patch(`/api/employees/${w.priya.id}`).send({ joinDate: '2026-11-15' })).status).toBe(409);
     expect((await head.post(url(w.o1, '/review')).send({ reviewed: false })).status).toBe(409);
-    // A salary change for a later month, or a late punch, does not move the locked figures.
+    // A late punch does not move the locked figures.
     await punches(w.priya, '2026-11-05', ['09:00', '18:00']);
-    await (await signIn(w.admin.email)).post(`/api/employees/${w.priya.id}/salary`).send({ amount: 40000, effectiveMonth: '2026-10' });
     expect(rowOf(await head.get(url(w.o1)), w.priya.id)).toMatchObject({ salary: 30000, absent: 1, unpaidDays: 1.5, net: 28500 });
     expect((await head.get('/api/attendance/register?month=2026-11')).body.rows.find((r: { employeeId: string }) => r.employeeId === w.priya.id).days[4]).toMatchObject({ date: '2026-11-05', status: 'absent' });
     // The other office and the next month are untouched.
     expect((await (await signIn(w.head2.email)).get(url(w.o2))).body.locked).toBe(false);
+  });
+
+  it('a backdated salary change re-prices the locked payslips it reaches, keeping the frozen attendance', async () => {
+    const head = await lockNovember();
+    const admin = await signIn(w.admin.email);
+    // The head cannot reach a locked month, even from an earlier open one.
+    const byHead = await head.post(`/api/employees/${w.priya.id}/salary`).send({ amount: 40000, effectiveMonth: '2026-10' });
+    expect([byHead.status, byHead.body.message]).toEqual([409, 'November 2026 is locked and would change. Choose a later month, or ask the admin.']);
+
+    // The admin can: October (open) and November (locked) both take 40,000. Attendance stays as locked: 1.5 unpaid days.
+    await punches(w.priya, '2026-11-05', ['09:00', '18:00']);
+    expect((await admin.post(`/api/employees/${w.priya.id}/salary`).send({ amount: 40000, effectiveMonth: '2026-10' })).status).toBe(204);
+    const nov = await head.get(url(w.o1));
+    expect(nov.body.locked).toBe(true);
+    expect(rowOf(nov, w.priya.id)).toMatchObject({ salary: 40000, dayRate: 1333.33, absent: 1, unpaidDays: 1.5, deduction: 2000, net: 38000 });
+    expect(nov.body.totals).toMatchObject({ people: 3, salary: 173000 });
+    expect(rowOf(await head.get(`/api/payroll/${w.o1.id}/2026-10`), w.priya.id)).toMatchObject({ salary: 40000 });
+    expect((await admin.get(`/api/payslips/${w.priya.id}/2026-11`)).body.row).toMatchObject({ salary: 40000, net: 38000 });
+    expect((await admin.get(`/api/payslips/${w.priya.id}/2026-11/pdf`)).status).toBe(200);
+
+    // Logged (amounts for the admin only) and Priya is told.
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'Payslip revised' } });
+    expect(log).toMatchObject({ sensitive: true, detail: `Priya Nair (${w.priya.code}), November 2026: salary changed from October 2026`, oldValue: { salary: 30000, net: 28500 }, newValue: { salary: 40000, net: 38000 } });
+    expect(await prisma.emailOutbox.count({ where: { subject: 'Your salary was updated from October 2026. Revised payslips: November 2026' } })).toBe(1);
+
+    // A revision from December leaves November alone; one from September reaches November only until a later revision.
+    await admin.post(`/api/employees/${w.priya.id}/salary`).send({ amount: 45000, effectiveMonth: '2026-12' });
+    expect(rowOf(await head.get(url(w.o1)), w.priya.id)).toMatchObject({ salary: 40000 });
+    await admin.post(`/api/employees/${w.priya.id}/salary`).send({ amount: 42000, effectiveMonth: '2026-09' });
+    expect(rowOf(await head.get(url(w.o1)), w.priya.id)).toMatchObject({ salary: 40000 }); // October's 40,000 still applies to November
+    expect(await prisma.auditLog.count({ where: { action: 'Payslip revised' } })).toBe(1);
   });
 
   it('emails the admin a summary with the totals and every manual change of the month', async () => {

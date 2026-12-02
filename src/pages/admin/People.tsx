@@ -321,7 +321,7 @@ function SalaryForm({ id, current, onDone }: { id: string; current: number; onDo
       <Field label="New monthly salary (₹)"><input autoFocus inputMode="numeric" className="input tnum" value={amount || ''} onChange={e => setAmount(Number(e.target.value.replace(/\D/g, '')))} /></Field>
       <Field label="Effective from"><input type="month" className="input" value={month} onChange={e => setMonth(e.target.value)} /></Field>
       <Button variant="primary" type="submit" state={act.state}>Save</Button>
-      {act.error ? <p className="text-absent sm:col-span-3">{act.error}</p> : <p className="text-[13px] text-slate sm:col-span-3">Earlier months keep the old amount. A locked month cannot be changed.</p>}
+      {act.error ? <p className="text-absent sm:col-span-3">{act.error}</p> : <p className="text-[13px] text-slate sm:col-span-3">Earlier months keep the old amount. Payroll from this month on uses the new amount, and locked payslips are revised (admin only).</p>}
     </form>
   );
 }

@@ -7,6 +7,7 @@ import { dbDate, fmtDate, fmtMonth, now, thisMonth, today, ymdFromDb, type Month
 import { sendInvite } from './invites';
 import { creditEmployee } from './leave';
 import { isLocked } from './locks';
+import { payFor } from './payroll-rules';
 import { type Actor, type ApiRole, canSeeSalary } from './permissions';
 import { getSettings } from './settings';
 
@@ -171,11 +172,24 @@ export async function setQuota(db: Db, employeeId: string, year: number, clPerYe
   });
 }
 
-/** A new salary from a month onwards. Earlier months keep the old amount. A locked month cannot change. */
+/**
+ * A new salary from a month onwards. Earlier months keep the old amount. Open months pick it up live.
+ * Locked months it reaches (up to the next revision) have their payslips re-priced: attendance stays frozen,
+ * only the salary, day rate, deduction and net change. Only the admin may reach a locked month.
+ */
 export async function setSalary(db: Db, actor: Actor, e: EmployeeFull, amount: number, effectiveMonth: Month): Promise<void> {
-  if (await isLocked(db, e.officeId, effectiveMonth)) fail(409, `${fmtMonth(effectiveMonth)} is locked. Choose a later month.`);
   const same = e.salaryHistory.find(s => s.effectiveMonth === effectiveMonth);
   const oldAmount = salaryFor(e.salaryHistory, effectiveMonth);
+  const history = [...e.salaryHistory.filter(s => s.effectiveMonth !== effectiveMonth), { monthlyAmount: new Prisma.Decimal(amount), effectiveMonth }];
+  const lockedItems = await db.payrollItem.findMany({
+    where: { employeeId: e.id, run: { status: 'locked', month: { gte: effectiveMonth } } },
+    include: { run: { select: { month: true, officeId: true } } }, orderBy: { run: { month: 'asc' } },
+  });
+  const stale = lockedItems.filter(i => Number(i.monthlySalary) !== salaryFor(history, i.run.month));
+  if (actor.role !== 'admin') {
+    if (await isLocked(db, e.officeId, effectiveMonth)) fail(409, `${fmtMonth(effectiveMonth)} is locked. Choose a later month, or ask the admin.`);
+    if (stale.length) fail(409, `${fmtMonth(stale[0].run.month)} is locked and would change. Choose a later month, or ask the admin.`);
+  }
   await db.salaryHistory.upsert({
     where: { employeeId_effectiveMonth: { employeeId: e.id, effectiveMonth } },
     create: { employeeId: e.id, monthlyAmount: amount, effectiveMonth, setById: actor.userId },
@@ -187,7 +201,20 @@ export async function setSalary(db: Db, actor: Actor, e: EmployeeFull, amount: n
     detail: `${e.name} (${e.code}) from ${fmtMonth(effectiveMonth)}${same ? ' (replaced the amount set earlier for this month)' : ''}`,
     old: { amount: oldAmount, effectiveMonth }, new: { amount, effectiveMonth },
   });
-  await notify(db, e.user?.id, { type: 'salary_changed', text: `Your salary was updated from ${fmtMonth(effectiveMonth)}`, link: '/me/profile' });
+  for (const i of stale) {
+    const salary = salaryFor(history, i.run.month);
+    const pay = payFor(salary, i.daysInMonth, Number(i.unpaidDays));
+    await db.payrollItem.update({ where: { id: i.id }, data: { monthlySalary: salary, dayRate: pay.dayRate, deduction: pay.deduction, netSalary: pay.net } });
+    await audit(db, actor, {
+      action: 'Payslip revised', entity: 'payroll_item', entityId: i.id, officeId: i.run.officeId, sensitive: true,
+      detail: `${e.name} (${e.code}), ${fmtMonth(i.run.month)}: salary changed from ${fmtMonth(effectiveMonth)}`,
+      old: { salary: Number(i.monthlySalary), net: Number(i.netSalary) }, new: { salary, net: pay.net },
+    });
+  }
+  const revised = stale.map(i => fmtMonth(i.run.month));
+  await notify(db, e.user?.id, revised.length
+    ? { type: 'salary_changed', text: `Your salary was updated from ${fmtMonth(effectiveMonth)}. Revised payslips: ${revised.join(', ')}`, link: '/me/payslips' }
+    : { type: 'salary_changed', text: `Your salary was updated from ${fmtMonth(effectiveMonth)}`, link: '/me/profile' });
 }
 
 export async function setStatus(db: Db, actor: Actor, e: EmployeeFull, status: 'active' | 'inactive'): Promise<void> {
