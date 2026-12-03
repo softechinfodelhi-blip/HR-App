@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useLiveBoard, useMyHome, useQueue, useToday } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { firstName, fmtDateLong, fmtDateTime, fmtTime } from '../../lib/format';
-import { isFlexible, onTimeUntil, startTimesText } from '../../lib/rules';
+import { isFlexible, onTimeUntil, startTimesText, timingsOn } from '../../lib/rules';
 import { dayChip, DayDrawer, RequestItem, useScope } from '../../shared';
 import type { TodayPerson } from '../../types';
 import { Avatar, Banner, Bar, Card, cx, Drawer, Empty, Icon, Load, Ring, SectionTitle, Skeleton, SkeletonRows, Stat, Tag } from '../../ui';
@@ -47,7 +47,7 @@ export default function Home() {
           const late = b.people.filter(p => p.day.status === 'working' && p.day.late);
           // Each fixed office has its own start and grace time. "Late" turns on once every fixed office in view is past both.
           // Flexible offices have no start rule, so they never make anyone late.
-          const fixed = b.offices.filter(o => !isFlexible(o));
+          const fixed = b.offices.map(o => timingsOn(o, b.date)).filter(o => !isFlexible(o)); // today's timing: a working Saturday may differ
           const limits = fixed.map(o => ({ startTime: onTimeUntil(o) }));
           const lastStart = limits.reduce((m, o) => (o.startTime > m ? o.startTime : m), '00:00');
           const afterStart = fixed.length > 0 && b.time > lastStart;

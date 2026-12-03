@@ -24,7 +24,14 @@ export interface Settings {
  * flexible: no start rule, nobody is late; a full day is the full-day hours between the first and last punch. Start and end are shown for reference.
  */
 export type AttendanceMode = 'fixed' | 'flexible';
-export interface OfficeTimings { attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; }
+export interface OfficeTimings {
+  attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff;
+  /** The timing on working Saturdays, when it differs from the weekdays. Null: Saturdays follow the weekday rules. Same attendance type. */
+  saturday?: SaturdayTimings | null;
+}
+export interface SaturdayTimings { startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; }
+/** same: working Saturdays follow the weekday timing and grace. own: they have their own. */
+export type SaturdayTiming = 'same' | 'own';
 /** Which Saturdays an office has off. Sundays are always off. */
 export type SaturdayOff = 'second_fourth' | 'all' | 'none';
 
@@ -33,7 +40,13 @@ export interface UnregisteredTerminal { serial: string; firstSeen: LocalDateTime
 export interface UnmatchedPunch { id: string; terminalUserId: string; at: LocalDateTime; receivedAt: LocalDateTime; terminalName: string; officeId: string; officeName: string; }
 export interface RecentPunch { at: LocalDateTime; employeeId: string | null; name: string; terminalUserId: string; terminalName: string; matched: boolean; other: boolean; }
 
-export interface Office { id: string; number: number; name: string; address: string; attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null; }
+export interface Office {
+  id: string; number: number; name: string; address: string; attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null;
+  /** In force on working Saturdays; null when they follow the weekday rules. */
+  saturday: SaturdayTimings | null;
+  /** The stored Saturday choice and hours, for the edit form. Kept even while unused. */
+  saturdayTiming: SaturdayTiming; satStartTime: string; satEndTime: string; satFullDayHours: number; satHalfDayHours: number; satGraceMinutes: number;
+}
 export interface OfficeSummary extends Office { headName: string | null; headcount: number; terminal: TerminalStatus | null; }
 
 export interface Employee {

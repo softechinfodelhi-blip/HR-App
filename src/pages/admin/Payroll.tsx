@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useAudit, useLockSummary, usePayroll, usePayrollOverview, usePayslip, usePayslips, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDays, fmtMoney, fmtMonth, fmtMonthName, fmtNum, fmtTime, monthDays, monthOf, nowLocal, thisMonth } from '../../lib/format';
-import { ruleLines, ruleSummary, weeklyOffText, workingWeekText } from '../../lib/rules';
+import { ruleLines, ruleSummary, saturdayText, weeklyOffText, workingWeekText } from '../../lib/rules';
 import { DayDrawer, PayslipSheet, RequestItem, useScope } from '../../shared';
 import type { PayrollData, Settings } from '../../types';
 import { Avatar, Bar, Banner, Button, Card, CountUp, cx, Empty, errText, HoldButton, Icon, Load, MonthPicker, PageTitle, SectionTitle, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -322,10 +322,10 @@ export function PayslipPage() {
 /** Office hours for the rules card: one line each when every office agrees, otherwise one line per office. */
 function officeRuleLines(offices: Settings['offices']): [string, string][] {
   const first = offices[0];
-  const same = offices.length <= 1 || offices.every(o => o.attendanceMode === first.attendanceMode && o.startTime === first.startTime && o.endTime === first.endTime && o.fullDayHours === first.fullDayHours && o.halfDayHours === first.halfDayHours && o.graceMinutes === first.graceMinutes);
+  const same = offices.length <= 1 || offices.every(o => o.attendanceMode === first.attendanceMode && o.startTime === first.startTime && o.endTime === first.endTime && o.fullDayHours === first.fullDayHours && o.halfDayHours === first.halfDayHours && o.graceMinutes === first.graceMinutes && JSON.stringify(o.saturday ?? null) === JSON.stringify(first.saturday ?? null));
   if (same) return ruleLines(first ?? { attendanceMode: 'fixed', startTime: '09:00', endTime: '18:00', fullDayHours: 9, halfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' });
   return [
-    ...offices.map(o => [o.name, ruleSummary(o)] as [string, string]),
+    ...offices.map(o => [o.name, ruleSummary(o) + (o.saturday ? `. Working Saturdays: ${saturdayText(o)}` : '')] as [string, string]),
     ['Fixed timing', 'A first punch after the start (plus its grace time) makes the day a half day, however late one stays. On time, the day is full with a last punch at the end time, or after the full-day hours.'],
     ['Flexible hours', 'Nobody is late. The day is full after the full-day hours between the first and last punch, at any time of day.'],
     ['Half day', 'Under the half-day hours the day is absent, in every office.'],
@@ -379,7 +379,7 @@ export function Organisation() {
                   ['Month lock', 'Each head locks their office. Missing punches block the lock. Only the admin can unlock.'],
                 ].map(([k, t]) => <div key={k} className="flex gap-4 px-4 py-3"><span className="w-32 shrink-0 font-medium">{k}</span><span className="text-slate">{t}</span></div>)}
               </Card>
-              <p className="mt-2 text-[13px] text-slate">Office hours and Saturdays off are set per office, under People, Offices and heads. A head sets the grace time for their own office from the attendance register. The other rules are fixed in the system, so past months stay consistent.</p>
+              <p className="mt-2 text-[13px] text-slate">Office hours, Saturdays off and the timing on working Saturdays are set per office, under People, Offices and heads. A head sets the grace time for their own office from the attendance register. The other rules are fixed in the system, so past months stay consistent.</p>
             </section>
           </div>
         )}

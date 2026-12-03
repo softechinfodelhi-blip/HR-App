@@ -392,6 +392,46 @@ describe('office attendance types', () => {
     expect((await admin.put(`/api/offices/${w.o1.id}/grace`).send({ graceMinutes: 10 })).status).toBe(422);
   });
 
+  it('working Saturdays follow the weekday rules, or their own timing and grace when the office sets one', async () => {
+    const admin = await signIn(w.admin.email);
+    // 2nd and 4th Saturdays off, so Sat 7 Nov (the 1st) is a working day.
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'fixed', startTime: '09:00', endTime: '18:00', graceMinutes: 0, saturdayOff: 'second_fourth' })).status).toBe(204);
+    await punch(w.priya, [
+      '2026-11-06 09:38', '2026-11-06 18:30',   // Friday: weekday rules, late
+      '2026-11-07 09:38', '2026-11-07 14:00',   // Saturday
+    ]);
+    const register = async () => {
+      const reg = await (await signIn(w.head1.email)).get('/api/attendance/register?month=2026-11');
+      return (date: string) => dayOf(reg, w.priya.id, date);
+    };
+    // Same as weekdays: in at 9:38 is late, and 4.4 hours is under the 4.5 h half day.
+    let d = await register();
+    expect([d('2026-11-06').status, d('2026-11-07').status]).toEqual(['half_late', 'absent']);
+
+    // Saturdays: 9:30 to 2:00 PM, 10 minutes of grace, full day 4.5 h, half day 2 h.
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayTiming: 'own', satStartTime: '09:30', satEndTime: '14:00', satGraceMinutes: 10, satFullDayHours: 4.5, satMinHalfDayHours: 2 })).status).toBe(204);
+    d = await register();
+    expect([d('2026-11-06').status, d('2026-11-07').status]).toEqual(['half_late', 'present']);
+    const office = (await admin.get('/api/offices')).body.find((o: { id: string }) => o.id === w.o1.id);
+    expect(office).toMatchObject({ saturdayTiming: 'own', saturday: { startTime: '09:30', endTime: '14:00', graceMinutes: 10, fullDayHours: 4.5, halfDayHours: 2 } });
+
+    // Every Saturday off: the Saturday timing is kept but not in force.
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayOff: 'all' })).status).toBe(204);
+    expect((await admin.get('/api/offices')).body.find((o: { id: string }) => o.id === w.o1.id)).toMatchObject({ saturdayTiming: 'own', saturday: null, satStartTime: '09:30' });
+
+    // Back to the weekday rules.
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayOff: 'second_fourth', saturdayTiming: 'same' })).status).toBe(204);
+    d = await register();
+    expect(d('2026-11-07').status).toBe('absent');
+  });
+
+  it('refuses a Saturday timing that ends before it starts', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayTiming: 'own', satStartTime: '14:00', satEndTime: '09:00' })).status).toBe(422);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayTiming: 'own', satFullDayHours: 4, satMinHalfDayHours: 4 })).status).toBe(422);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ saturdayTiming: 'sometimes' })).status).toBe(422);
+  });
+
   it('refuses an end time that is not after the start', async () => {
     const admin = await signIn(w.admin.email);
     expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ startTime: '10:00', endTime: '09:00' })).status).toBe(422);
