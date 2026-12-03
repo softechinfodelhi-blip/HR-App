@@ -1,11 +1,11 @@
-// Employee screens: my attendance, correction request, my leave, apply for leave, ask to work from home, my payslips, my profile.
+// Employee screens: my attendance, correction request, client visit, my leave, apply for leave, ask to work from home, my payslips, my profile.
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { useDay, useEmployee, useMyBalances, useMyMonth, useMyPayslips, useMyRequests } from '../../api/hooks';
+import { useDay, useEmployee, useMyBalances, useMyHome, useMyMonth, useMyPayslips, useMyRequests } from '../../api/hooks';
 import { useAuth } from '../../auth';
-import { addDays, dow, fmtDate, fmtDateLong, fmtDays, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, parts, todayYmd } from '../../lib/format';
-import { isFlexible, onTimeUntil, timingsOn } from '../../lib/rules';
+import { addDays, dow, fmtDate, fmtDateLong, fmtDays, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, fromMin, monthOf, parts, toMin, todayYmd } from '../../lib/format';
+import { isFlexible, onTimeUntil, rulesOf, timingsOn } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { DayView, HalfDay, LeavePreview, LeaveType, RequestRow } from '../../types';
 import { Avatar, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, MonthPicker, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
@@ -72,9 +72,16 @@ export function MyAttendance() {
                       ? `A full day needs ${fmtNum(tm.fullDayHours)} hours between the first and last punch.`
                       : `A full day needs a last punch at ${fmtTime(tm.endTime)} or later, or ${fmtNum(tm.fullDayHours)} hours between the first and last punch.`}</p>)(timingsOn(m.timings, pick.date))}
                     {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded. Ask for a correction so the day can be counted.</p>}
+                    {pick.clientVisit && <p className="text-slate">Approved client visit. Your out time counts as the office's standard out time.</p>}
                     {m.pendingDates.includes(pick.date)
                       ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">Your correction request for this day is waiting for a decision.</p>
-                      : pick.date <= t && !m.locked && ['missing', 'absent', 'half_late', 'half_short', 'not_in', 'working'].includes(pick.status) && (
+                      : pick.date === t ? ['not_in', 'working', 'present'].includes(pick.status) && !pick.clientVisit && (
+                        <div className="space-y-2">
+                          <p className="text-[13px] text-slate">If a punch is missed today, ask for a correction tomorrow, once the day is over.</p>
+                          {!!pick.inTime && <Link to="/me/client-visit" className="btn btn-secondary">Out for a client visit</Link>}
+                        </div>
+                      )
+                      : pick.date < t && !m.locked && ['missing', 'absent', 'half_late', 'half_short'].includes(pick.status) && (
                         <Link to={`/me/correction/${pick.date}`} className="btn btn-secondary">Ask for a correction</Link>
                       )}
                   </div>
@@ -126,9 +133,79 @@ export function Correction() {
               <textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
             </Field>
             {d.lockedNote && <p className="text-[13px] text-absent">{d.lockedNote}</p>}
-            <Button variant="primary" type="submit" state={act.state} disabled={!!d.lockedNote} className="w-full">Send request</Button>
+            {date >= today() && <p className="text-[13px] text-absent">Today can be corrected from tomorrow, once the day is over.</p>}
+            <Button variant="primary" type="submit" state={act.state} disabled={!!d.lockedNote || date >= today()} className="w-full">Send request</Button>
           </form>
         )}
+      </Load>
+    </div>
+  );
+}
+
+/**
+ * Punched out to meet a client and going home from there. Today only, after the punch out.
+ * Once the office head approves, the day's out time counts as the office's standard out time.
+ */
+export function ClientVisit() {
+  const { user } = useAuth();
+  const q = useMyHome();
+  const [f, setF] = useState({ client: '', reason: '' });
+  const [sent, setSent] = useState(false);
+  const act = useAction(async () => { await api.requestClientVisit(f); setSent(true); q.reload(); });
+  if (sent) {
+    return (
+      <Card className="anim-fade-up p-8 text-center">
+        <span className="anim-pop mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-present text-white"><Icon name="check" size={28} /></span>
+        <h1 className="mt-4 font-serif text-2xl font-semibold">Note sent</h1>
+        <p className="mt-1 text-slate">{user!.role === 'head' ? 'The admin' : 'Your office head'} will approve it. You will get a notification and an email. Have a good meeting.</p>
+        <Link to="/me" className="btn btn-primary mt-5">Back to home</Link>
+      </Card>
+    );
+  }
+  return (
+    <div>
+      <Back to="/me" label="Home" />
+      <PageTitle title="Out for a client visit" sub="Going to a client meeting and home from there" />
+      <Load q={q} skeleton={<SkeletonRows rows={3} />}>
+        {h => {
+          const d = h.today;
+          const tm = timingsOn(h.timings, d.date);
+          const r = rulesOf(tm);
+          const outCounted = d.inTime ? fromMin(Math.min(r.flexible ? toMin(d.inTime) + r.fullDayMin : r.endMin, 23 * 60 + 59)) : null;
+          const waiting = h.pending.some(x => x.kind === 'correction' && x.dates.includes(d.date));
+          const blocked = ['off', 'holiday', 'wfh'].includes(d.status) || (d.status === 'leave' && !d.halfLeave) ? 'Today is not a working day at the office, so there is nothing to count.'
+            : !d.inTime ? 'There is no punch in today. Punch in at the terminal when you arrive.'
+            : d.clientVisit ? 'Your client visit for today is already approved.'
+            : waiting ? 'You already have a request waiting for today.'
+            : null;
+          return (
+            <form className="space-y-4" onSubmit={e => { e.preventDefault(); act.run(); }}>
+              <Card className="p-4">
+                <div className="grid grid-cols-3 gap-3">
+                  {[['In', fmtTime(d.inTime)], ['Out', d.outTime ? fmtTime(d.outTime) : 'Not yet'], ['Counts as', outCounted ? fmtTime(outCounted) : 'None']].map(([k, v]) => (
+                    <div key={k}><div className="text-[13px] text-slate">{k}</div><div className="mt-0.5 font-serif text-lg font-semibold tnum">{v}</div></div>
+                  ))}
+                </div>
+                <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] text-slate">
+                  <li className={cx(d.outTime && 'line-through')}>Punch out at the terminal before you leave.</li>
+                  <li>Send this note. {user!.role === 'head' ? 'The admin' : 'Your office head'} approves it.</li>
+                  <li>Your out time then counts as {outCounted ? fmtTime(outCounted) : 'the standard out time'}{r.flexible ? `, ${fmtNum(tm.fullDayHours)} hours after your punch in` : ', the office out time'}.</li>
+                </ol>
+                {d.late && <p className="mt-3 text-[13px] text-absent">You punched in after {fmtTime(onTimeUntil(tm))}, so today stays a half day (late).</p>}
+              </Card>
+              {blocked ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">{blocked}</p> : (
+                <>
+                  <Field label="Client or place"><input className="input" value={f.client} maxLength={120} placeholder="e.g. Sharma Traders, Karol Bagh" onChange={e => setF({ ...f, client: e.target.value })} /></Field>
+                  <Field label="Purpose of the meeting" error={act.error} hint="One line is enough. Your office head sees this.">
+                    <textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
+                  </Field>
+                  {!d.outTime && <p className="text-[13px] text-absent">Punch out at the terminal first, then send this.</p>}
+                  <Button variant="primary" type="submit" state={act.state} disabled={!d.outTime || !f.client.trim() || !f.reason.trim()} className="w-full">Send to {user!.role === 'head' ? 'the admin' : 'office head'}</Button>
+                </>
+              )}
+            </form>
+          );
+        }}
       </Load>
     </div>
   );

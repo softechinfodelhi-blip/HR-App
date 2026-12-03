@@ -73,6 +73,12 @@ enum SaturdayTiming {
   own
 }
 
+/// correction: a missed or wrong punch. client_visit: left for a client meeting and went home from there; the day's out time counts as the office's standard out time.
+enum CorrectionKind {
+  correction
+  client_visit
+}
+
 enum OverrideKind {
   working
   off
@@ -269,6 +275,9 @@ model CorrectionRequest {
   date        DateTime      @db.Date
   claimedIn   String?       @map("claimed_in") @db.VarChar(5) // HH:mm, office time
   claimedOut  String?       @map("claimed_out") @db.VarChar(5)
+  kind        CorrectionKind @default(correction)
+  client      String? // client visit: the client or place
+  leftAt      String?       @map("left_at") @db.VarChar(5) // client visit: the punch out when the request was sent, HH:mm
   reason      String
   status      RequestStatus @default(pending)
   createdById String?       @map("created_by_id") @db.Uuid // users.id. A head's direct fix is created and decided by the head

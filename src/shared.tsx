@@ -62,7 +62,7 @@ export function RequestItem({ r, onChanged, showOffice }: { r: RequestRow; onCha
       await decide.mutateAsync({ id: r.id, decision, comment: decision === 'rejected' ? reason : '' });
       setTimeout(() => {
         onChanged();
-        toast.show(`${decision === 'approved' ? 'Approved' : 'Rejected'}: ${r.employeeName}, ${r.title.toLowerCase().replace('correction ·', 'correction for').replace(' · ', ' ')}`, {
+        toast.show(`${decision === 'approved' ? 'Approved' : 'Rejected'}: ${r.employeeName}, ${r.title.toLowerCase().replace('correction ·', 'correction for').replace('client visit ·', 'client visit on').replace(' · ', ' ')}`, {
           undo: async () => { try { await api.undoDecision(r.id); } catch (e) { toast.show(errText(e)); } onChanged(); },
         });
       }, 420);
@@ -179,7 +179,7 @@ function DayBody({ employeeId, date, onChanged }: { employeeId: string; date: st
           </div>
           {d.manual && (
             <div className="rounded-lg border border-brass/50 bg-brass/10 p-3">
-              <div className="font-semibold">Manual correction</div>
+              <div className="font-semibold">{d.manual.clientVisit ? `Client visit${d.manual.client ? `: ${d.manual.client}` : ''}` : 'Manual correction'}</div>
               <div className="mt-0.5 text-[13px]">{[d.manual.inTime && `In ${fmtTime(d.manual.inTime)}`, d.manual.outTime && `Out ${fmtTime(d.manual.outTime)}`].filter(Boolean).join(', ')} · by {d.manual.byName}{d.manual.at && `, ${fmtDateTime(d.manual.at)}`}</div>
               <div className="mt-0.5 text-[13px] text-slate">“{d.manual.reason}”</div>
             </div>
