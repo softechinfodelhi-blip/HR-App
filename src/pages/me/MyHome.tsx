@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom';
 import { useMyHome } from '../../api/hooks';
 import { firstName, fmtDate, fmtDateLong, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, fromMin, toMin } from '../../lib/format';
-import { isFlexible, onTimeUntil, rulesOf } from '../../lib/rules';
+import { isFlexible, onTimeUntil, rulesOf, timingsOn } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { MyHome as MyHomeData } from '../../types';
 import { Bar, Card, cx, Icon, Load, Ring, SectionTitle, Skeleton, Tag } from '../../ui';
@@ -67,10 +67,12 @@ export default function MyHome() {
 /** The one card that answers "how is my day counted?" */
 function DayCard({ h }: { h: MyHomeData }) {
   const d = h.today;
+  // A working Saturday may have its own timing.
+  const tm = timingsOn(h.timings, d.date);
   const nowMin = toMin(h.time);
-  const RULES = rulesOf(h.timings);
+  const RULES = rulesOf(tm);
   // The last minute that is still on time: the office start plus its grace time.
-  const start = fmtTime(onTimeUntil(h.timings));
+  const start = fmtTime(onTimeUntil(tm));
   const wrap = (children: React.ReactNode, tone = '') => <Card className={cx('p-5', tone)}>{children}</Card>;
   if (d.status === 'off' || d.status === 'holiday') {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{h.dayKindLabel || 'Day off'}</div><p className="mt-1 text-slate">No attendance is expected today. Enjoy the day.</p></>);
@@ -82,7 +84,7 @@ function DayCard({ h }: { h: MyHomeData }) {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Working from home</div><p className="mt-1 text-slate">Your work from home for today is approved. The day counts as present and no punch is needed.</p></>);
   }
   if (d.status === 'not_in' && RULES.flexible) {
-    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today · flexible hours</div><div className="mt-1 font-serif text-2xl font-semibold">Not in yet</div><p className="mt-1 text-slate">Come in when it suits you. A full day is {fmtNum(h.timings.fullDayHours)} hours between your first and last punch.</p></>);
+    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today · flexible hours</div><div className="mt-1 font-serif text-2xl font-semibold">Not in yet</div><p className="mt-1 text-slate">Come in when it suits you. A full day is {fmtNum(tm.fullDayHours)} hours between your first and last punch.</p></>);
   }
   if (d.status === 'not_in') {
     const left = RULES.startMin - nowMin;
@@ -98,7 +100,7 @@ function DayCard({ h }: { h: MyHomeData }) {
   }
   // In the office, or finished for the day.
   if (!d.inTime) {
-    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Punch in when you arrive. The half you work needs {fmtNum(h.timings.halfDayHours)} hours at the office.</p></>);
+    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Punch in when you arrive. The half you work needs {fmtNum(tm.halfDayHours)} hours at the office.</p></>);
   }
   const inMin = toMin(d.inTime);
   const shown = d.outTime ? d.workedMin : Math.max(0, nowMin - inMin);
@@ -110,7 +112,7 @@ function DayCard({ h }: { h: MyHomeData }) {
   return wrap(
     <div className="flex items-center gap-5">
       <Ring value={shown / target} size={104} color={done ? 'var(--color-present)' : 'var(--color-brass)'}>
-        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {target === RULES.fullDayMin ? `${fmtNum(h.timings.fullDayHours)} h` : fmtDuration(target)}</span>
+        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {target === RULES.fullDayMin ? `${fmtNum(tm.fullDayHours)} h` : fmtDuration(target)}</span>
       </Ring>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">{dayChip(d)}{d.late && <Tag tone="absent">Half day (late)</Tag>}{d.manual && <Tag tone="brass">Manual</Tag>}</div>

@@ -5,9 +5,9 @@ import { api } from '../../api';
 import { useEmployee, useEmployees, useLedger, useOffices, useSettings } from '../../api/hooks';
 import { useAuth } from '../../auth';
 import { addMonths, fmtDate, fmtDateTime, fmtDay, fmtMoney, fmtMonth, fmtNum, fmtTime, monthOf, todayYmd } from '../../lib/format';
-import { MODE_OPTIONS, SATURDAY_OPTIONS, onTimeUntil, ruleSummary, weeklyOffText } from '../../lib/rules';
+import { MODE_OPTIONS, SATURDAY_OPTIONS, SATURDAY_TIMING_OPTIONS, onTimeUntil, ruleSummary, saturdayText, weeklyOffText } from '../../lib/rules';
 import { RequestStatus, useScope } from '../../shared';
-import type { EmployeeDetail, EmployeeRow, NewEmployeeInput, AttendanceMode, OfficeSummary, SaturdayOff } from '../../types';
+import type { EmployeeDetail, EmployeeRow, NewEmployeeInput, AttendanceMode, OfficeSummary, SaturdayOff, SaturdayTiming } from '../../types';
 import { Avatar, Banner, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
 
 const today = todayYmd;
@@ -365,7 +365,8 @@ export function Offices() {
   const toast = useToast();
   // `edit` is an office being changed, or 'new' for the Add office drawer.
   const [edit, setEdit] = useState<OfficeSummary | 'new' | null>(null);
-  const blankOffice = { name: '', address: '', attendanceMode: 'fixed' as AttendanceMode, startTime: '09:00', endTime: '18:00', fullDayHours: 9, minHalfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' as SaturdayOff };
+  const blankOffice = { name: '', address: '', attendanceMode: 'fixed' as AttendanceMode, startTime: '09:00', endTime: '18:00', fullDayHours: 9, minHalfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' as SaturdayOff,
+    saturdayTiming: 'same' as SaturdayTiming, satStartTime: '09:00', satEndTime: '18:00', satFullDayHours: 9, satMinHalfDayHours: 4.5, satGraceMinutes: 0 };
   const [form, setForm] = useState(blankOffice);
   const saveAct = useAction(async () => {
     if (edit === 'new') await api.createOffice(form); else await api.updateOffice((edit as OfficeSummary).id, form);
@@ -389,7 +390,7 @@ export function Offices() {
               <Card key={o.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div><h2 className="font-serif text-xl font-semibold">{o.name}</h2><p className="text-[13px] text-slate">{o.address}</p></div>
-                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff }); setEdit(o); }}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff, saturdayTiming: o.saturdayTiming, satStartTime: o.satStartTime, satEndTime: o.satEndTime, satFullDayHours: o.satFullDayHours, satMinHalfDayHours: o.satHalfDayHours, satGraceMinutes: o.satGraceMinutes }); setEdit(o); }}>Edit</Button>
                 </div>
                 <div className="mt-4 flex items-center gap-4 text-[13px]">
                   <span><span className="font-serif text-2xl font-semibold tnum">{o.headcount}</span> people</span>
@@ -397,6 +398,7 @@ export function Offices() {
                 </div>
                 <p className="mt-2 text-[13px] text-slate">{ruleSummary(o)}</p>
                 <p className="text-[13px] text-slate">Off on {weeklyOffText(o.saturdayOff)}</p>
+                {o.saturday && <p className="text-[13px] text-slate">Working Saturdays: {saturdayText(o)}</p>}
                 <Field label="Office head" className="mt-4">
                   <select className="input" value={o.headId ?? ''} onChange={e => changeHead(o, e.target.value)}>
                     {!o.headId && <option value="">Choose a head</option>}
@@ -438,8 +440,39 @@ export function Offices() {
           <Field label="Saturdays off" hint="Sundays are always off. For a one-off change, add the date under Leave, Holidays.">
             <Segmented value={form.saturdayOff} onChange={saturdayOff => setForm({ ...form, saturdayOff })} options={SATURDAY_OPTIONS} />
           </Field>
+          {form.saturdayOff !== 'all' && (
+            <div className="space-y-3 rounded-lg border border-mist p-3">
+              <Field label={form.saturdayOff === 'none' ? 'Timing on Saturdays' : 'Timing on the 1st, 3rd and 5th Saturday'}>
+                <Segmented value={form.saturdayTiming} onChange={saturdayTiming => setForm(
+                  // Choosing a different timing for the first time starts from the weekday hours.
+                  saturdayTiming === 'own' && (edit === 'new' || (edit as OfficeSummary).saturdayTiming !== 'own')
+                    ? { ...form, saturdayTiming, satStartTime: form.startTime, satEndTime: form.endTime, satFullDayHours: form.fullDayHours, satMinHalfDayHours: form.minHalfDayHours, satGraceMinutes: form.graceMinutes }
+                    : { ...form, saturdayTiming })} options={SATURDAY_TIMING_OPTIONS} />
+              </Field>
+              {form.saturdayTiming === 'same' ? (
+                <p className="!mt-1 text-[13px] text-slate">Working Saturdays follow the weekday timing{form.attendanceMode === 'fixed' ? ' and grace time' : ''} above.</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Saturday starts at"><input type="time" className="input" value={form.satStartTime} onChange={e => setForm({ ...form, satStartTime: e.target.value })} /></Field>
+                    <Field label="Saturday ends at"><input type="time" className="input" value={form.satEndTime} onChange={e => setForm({ ...form, satEndTime: e.target.value })} /></Field>
+                  </div>
+                  {form.attendanceMode === 'fixed' && (
+                    <Field label="Saturday grace time (minutes)"><input type="number" min={0} max={180} step={1} className="input tnum" value={form.satGraceMinutes} onChange={e => setForm({ ...form, satGraceMinutes: Number(e.target.value) })} /></Field>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Saturday full day (hours)"><input type="number" min={1} step={0.5} className="input tnum" value={form.satFullDayHours} onChange={e => setForm({ ...form, satFullDayHours: Number(e.target.value) })} /></Field>
+                    <Field label="Saturday half day (hours)"><input type="number" min={0.5} step={0.5} className="input tnum" value={form.satMinHalfDayHours} onChange={e => setForm({ ...form, satMinHalfDayHours: Number(e.target.value) })} /></Field>
+                  </div>
+                  <p className="!mt-1 text-[13px] text-slate">{form.attendanceMode === 'fixed'
+                    ? `On a working Saturday, a first punch after ${fmtTime(onTimeUntil({ startTime: form.satStartTime, graceMinutes: form.satGraceMinutes }))} makes the day a half day. On time, the day is full with a last punch at ${fmtTime(form.satEndTime)} or later, or after the Saturday full-day hours. The office head's grace setting changes the weekdays only.`
+                    : 'On a working Saturday, the day is full after the Saturday full-day hours between the first and last punch, at any time of day.'}</p>
+                </>
+              )}
+            </div>
+          )}
           {saveAct.error && <p className="anim-fade-up text-absent" role="alert">{saveAct.error}</p>}
-          <p className="text-[13px] text-slate">A change to the hours or the Saturdays applies to every month that is not locked yet, including past ones. Lock past months first if they should keep the old rule.</p>
+          <p className="text-[13px] text-slate">A change to the hours, the Saturdays or the Saturday timing applies to every month that is not locked yet, including past ones. Lock past months first if they should keep the old rule.</p>
         </div>
       </Drawer>
     </div>

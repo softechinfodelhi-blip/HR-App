@@ -7,7 +7,7 @@
 import { Prisma, type Db } from '../db';
 import { publish } from '../lib/live';
 import { notify, adminUserIds, headUserId } from '../lib/notify';
-import { addDays, dateRange, dbDate, hhmmOf, istToUtc, monthDays, monthOf, now, secondsOfDay, today, ymdFromDb, ymdOf, type Month, type Ymd } from '../lib/time';
+import { addDays, dateRange, dbDate, dow, hhmmOf, istToUtc, monthDays, monthOf, now, secondsOfDay, today, ymdFromDb, ymdOf, type Month, type Ymd } from '../lib/time';
 import { dayKind, loadCalendars, type SaturdayOff } from './calendar';
 import { classifyDay, countDays, type AttendanceMode, type DayResult, type OfficeRules } from './day-rules';
 
@@ -24,12 +24,31 @@ export const rulesOf = (o: OfficeHours): OfficeRules => ({
   mode: o.attendanceMode ?? 'fixed', startSec: toSec(o.startTime), endSec: o.endTime ? toSec(o.endTime) : undefined, graceSec: (o.graceMinutes ?? 0) * 60,
   fullDayMin: Math.round(Number(o.fullDayHours) * 60), halfDayMin: Math.round(Number(o.minHalfDayHours) * 60),
 });
-/** An office's attendance type, timings, grace time and Saturdays off, as the screens show them. */
-export const timingsOf = (o: OfficeHours & { saturdayOff: SaturdayOff }) => ({
-  attendanceMode: o.attendanceMode ?? 'fixed', startTime: o.startTime, endTime: o.endTime ?? o.startTime,
-  fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes ?? 0, saturdayOff: o.saturdayOff,
-});
-export const timingsSelect = { attendanceMode: true, startTime: true, endTime: true, fullDayHours: true, minHalfDayHours: true, graceMinutes: true, saturdayOff: true } satisfies Prisma.OfficeSelect;
+type SaturdayHours = {
+  saturdayOff: SaturdayOff; saturdayTiming?: 'same' | 'own';
+  satStartTime?: string; satEndTime?: string; satFullDayHours?: Prisma.Decimal | number; satMinHalfDayHours?: Prisma.Decimal | number; satGraceMinutes?: number;
+};
+/**
+ * The office's own Saturday hours, in the shape of the weekday ones, or null when working Saturdays follow the weekday rules.
+ * Also null when every Saturday is off: a Saturday made working through the calendar then follows the weekday rules.
+ */
+export function saturdayHoursOf<O extends OfficeHours & SaturdayHours>(o: O): OfficeHours | null {
+  if (o.saturdayTiming !== 'own' || o.saturdayOff === 'all' || !o.satStartTime || o.satFullDayHours === undefined || o.satMinHalfDayHours === undefined) return null;
+  return { attendanceMode: o.attendanceMode, startTime: o.satStartTime, endTime: o.satEndTime, fullDayHours: o.satFullDayHours, minHalfDayHours: o.satMinHalfDayHours, graceMinutes: o.satGraceMinutes ?? 0 };
+}
+/** An office's attendance type, timings, grace time and Saturdays off, as the screens show them. `saturday` is set when working Saturdays have their own timing. */
+export const timingsOf = (o: OfficeHours & SaturdayHours) => {
+  const sat = saturdayHoursOf(o);
+  return {
+    attendanceMode: o.attendanceMode ?? 'fixed', startTime: o.startTime, endTime: o.endTime ?? o.startTime,
+    fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), graceMinutes: o.graceMinutes ?? 0, saturdayOff: o.saturdayOff,
+    saturday: sat ? { startTime: sat.startTime, endTime: sat.endTime ?? sat.startTime, fullDayHours: Number(sat.fullDayHours), halfDayHours: Number(sat.minHalfDayHours), graceMinutes: sat.graceMinutes ?? 0 } : null,
+  };
+};
+export const timingsSelect = {
+  attendanceMode: true, startTime: true, endTime: true, fullDayHours: true, minHalfDayHours: true, graceMinutes: true, saturdayOff: true,
+  saturdayTiming: true, satStartTime: true, satEndTime: true, satFullDayHours: true, satMinHalfDayHours: true, satGraceMinutes: true,
+} satisfies Prisma.OfficeSelect;
 
 /** Employees who were employed on at least one day of the span and are not switched off without an end date. */
 export function employedWhere(from: Ymd, to: Ymd): Prisma.EmployeeWhereInput {
@@ -69,6 +88,9 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
     db.wfhRequest.findMany({ where: { employeeId: { in: empIds }, status: 'approved', fromDate: { lte: dbDate(to) }, toDate: { gte: dbDate(from) } }, select: { employeeId: true, fromDate: true, toDate: true } }),
   ]);
   const rules = new Map(offices.map(o => [o.id, rulesOf(o)]));
+  // Working Saturdays of offices that give them their own timing and grace.
+  const satRules = new Map(offices.flatMap(o => { const s = saturdayHoursOf(o); return s ? [[o.id, rulesOf(s)] as const] : []; }));
+  const rulesOn = (officeId: string, date: Ymd) => (dow(date) === 6 && satRules.get(officeId)) || rules.get(officeId)!;
   const locked = new Set(locks.map(l => `${l.officeId}|${l.month}`));
   const punchMap = new Map<string, { sec: number; officeId: string }[]>();
   for (const p of punches) {
@@ -102,7 +124,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
       const l = myLeaves.find(x => ymdFromDb(x.fromDate) <= date && date <= ymdFromDb(x.toDate));
       days.push(classifyDay({
         date, today: todayYmd, nowSec, todayClosed: opts.closeToday || nowSec >= FINALIZE_SEC,
-        kind: dayKind(date, calendars.get(e.officeId)!), rules: rules.get(e.officeId)!, joinDate, lastWorkingDate, homeOfficeId: e.officeId,
+        kind: dayKind(date, calendars.get(e.officeId)!), rules: rulesOn(e.officeId, date), joinDate, lastWorkingDate, homeOfficeId: e.officeId,
         punches: e.terminalUserId ? punchMap.get(`${e.terminalUserId}|${date}`) ?? [] : [],
         correction: c ? { id: c.id, inMin: toMin(c.claimedIn), outMin: toMin(c.claimedOut) } : null,
         leave: l ? { type: l.type, half: l.halfDay } : null,

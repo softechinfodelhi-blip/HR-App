@@ -2,7 +2,7 @@
 // and write by calling these directly.
 import type {
   AuditEntry, Balances, CalendarDay, DayDetail, Employee, EmployeeDetail, EmployeeRow, HalfDay, Holiday, HolidayRow, LeavePreview, LeaveType, LedgerEntry,
-  AttendanceMode, LockSummary, Month, SaturdayOff, MyHome, MyMonth, NewEmployeeInput, Notification, OfficePayroll, OfficeSummary, Page, PayrollData, Payslip, PayslipListItem, RecentPunch,
+  AttendanceMode, LockSummary, Month, SaturdayOff, SaturdayTiming, MyHome, MyMonth, NewEmployeeInput, Notification, OfficePayroll, OfficeSummary, Page, PayrollData, Payslip, PayslipListItem, RecentPunch,
   RegisterData, RequestKind, RequestRow, RequestStatus, SearchHit, SessionUser, Settings, TerminalStatus, TodayBoard, UnmatchedPunch, UnregisteredTerminal, Ymd,
 } from '../types';
 import { ApiError, get, http, list } from './http';
@@ -37,15 +37,15 @@ export const api = {
   // Organisation
   // =====================================================================
   offices: () => get<OfficeSummary[]>('/offices'),
-  createOffice: (input: { name: string; address: string; attendanceMode?: AttendanceMode; startTime?: string; endTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number }) => http<{ id: string }>('POST', '/offices', input),
-  updateOffice: (id: string, patch: { name?: string; address?: string; attendanceMode?: AttendanceMode; startTime?: string; endTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number }) => http<void>('PATCH', `/offices/${id}`, patch),
+  createOffice: (input: { name: string; address: string; attendanceMode?: AttendanceMode; startTime?: string; endTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number; saturdayTiming?: SaturdayTiming; satStartTime?: string; satEndTime?: string; satFullDayHours?: number; satMinHalfDayHours?: number; satGraceMinutes?: number }) => http<{ id: string }>('POST', '/offices', input),
+  updateOffice: (id: string, patch: { name?: string; address?: string; attendanceMode?: AttendanceMode; startTime?: string; endTime?: string; fullDayHours?: number; minHalfDayHours?: number; saturdayOff?: SaturdayOff; graceMinutes?: number; saturdayTiming?: SaturdayTiming; satStartTime?: string; satEndTime?: string; satFullDayHours?: number; satMinHalfDayHours?: number; satGraceMinutes?: number }) => http<void>('PATCH', `/offices/${id}`, patch),
   /** Minutes after the office start that still count as on time. The admin, or the head of that office. */
   setOfficeGrace: (id: string, graceMinutes: number) => http<void>('PUT', `/offices/${id}/grace`, { graceMinutes }),
   setOfficeHead: (officeId: string, employeeId: string) => http<void>('PUT', `/offices/${officeId}/head`, { employeeId }),
   /** Organisation settings, with the office timings added for the rules card. */
   async settings(): Promise<Settings> {
     const [s, offices] = await Promise.all([get<ServerSettings>('/settings'), get<OfficeSummary[]>('/offices').catch(() => [])]);
-    return { ...s, offices: offices.map(o => ({ name: o.name, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff })) };
+    return { ...s, offices: offices.map(o => ({ name: o.name, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, halfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff, saturday: o.saturday })) };
   },
   updateSettings: (patch: Partial<Pick<Settings, 'companyName' | 'defaultClQuota' | 'defaultPlQuota' | 'plCarryMax' | 'escalateAfterWorkingDays'>>) => http<ServerSettings>('PATCH', '/settings', patch),
 

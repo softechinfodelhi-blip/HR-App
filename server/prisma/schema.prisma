@@ -67,6 +67,12 @@ enum AttendanceMode {
   flexible
 }
 
+/// same: working Saturdays follow the weekday timing and grace. own: they follow the office's Saturday timing.
+enum SaturdayTiming {
+  same
+  own
+}
+
 enum OverrideKind {
   working
   off
@@ -89,6 +95,13 @@ model Office {
   minHalfDayHours Decimal  @default(4.5) @map("min_half_day_hours") @db.Decimal(4, 2)
   saturdayOff     SaturdayOff @default(second_fourth) @map("saturday_off")
   graceMinutes    Int      @default(0) @map("grace_minutes") // a first punch this many minutes after the start is still on time
+  // Working Saturdays (every Saturday that is not off): the weekday rules, or their own timing and grace. Same attendance type.
+  saturdayTiming     SaturdayTiming @default(same) @map("saturday_timing")
+  satStartTime       String   @default("09:00") @map("sat_start_time") @db.VarChar(5)
+  satEndTime         String   @default("18:00") @map("sat_end_time") @db.VarChar(5)
+  satFullDayHours    Decimal  @default(9) @map("sat_full_day_hours") @db.Decimal(4, 2)
+  satMinHalfDayHours Decimal  @default(4.5) @map("sat_min_half_day_hours") @db.Decimal(4, 2)
+  satGraceMinutes    Int      @default(0) @map("sat_grace_minutes")
   headEmployeeId  String?  @unique @map("head_employee_id") @db.Uuid
   nextEmployeeSeq Int      @default(1) @map("next_employee_seq")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
