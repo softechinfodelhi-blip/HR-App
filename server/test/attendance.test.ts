@@ -359,3 +359,42 @@ describe('nightly jobs', () => {
     expect(await alertSilentTerminals(prisma)).toBe(2);
   });
 });
+
+describe('office attendance types', () => {
+  it('fixed timing: in by the grace and out at the end time is full; late is a half day however late one stays', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'fixed', startTime: '08:50', endTime: '18:00', graceMinutes: 15 })).status).toBe(204);
+    await punch(w.priya, [
+      '2026-11-02 09:05', '2026-11-02 18:00',   // on time, out at the end: full
+      '2026-11-03 08:50', '2026-11-03 17:50',   // on time, 9 hours: full
+      '2026-11-04 09:00', '2026-11-04 17:55',   // on time, left early and short: half
+      '2026-11-05 09:06', '2026-11-05 18:30',   // late: half
+    ]);
+    const reg = await (await signIn(w.head1.email)).get('/api/attendance/register?month=2026-11');
+    const d = (date: string) => dayOf(reg, w.priya.id, date);
+    expect([d('2026-11-02').status, d('2026-11-03').status, d('2026-11-04').status, d('2026-11-05').status]).toEqual(['present', 'present', 'half_short', 'half_late']);
+    expect(d('2026-11-04').label).toBe('Half day (left early)');
+    expect((await admin.get('/api/offices')).body.find((o: { id: string }) => o.id === w.o1.id)).toMatchObject({ attendanceMode: 'fixed', startTime: '08:50', endTime: '18:00', graceMinutes: 15 });
+  });
+
+  it('flexible hours: 9 hours at any time is full, nobody is late, and there is no grace time', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'flexible', startTime: '10:00', endTime: '19:00' })).status).toBe(204);
+    await punch(w.priya, [
+      '2026-11-02 10:30', '2026-11-02 19:30',   // full
+      '2026-11-03 09:00', '2026-11-03 18:00',   // full: time before 10:00 counts
+      '2026-11-04 12:00', '2026-11-04 20:00',   // 8 hours: half
+    ]);
+    const reg = await (await signIn(w.head1.email)).get('/api/attendance/register?month=2026-11');
+    const d = (date: string) => dayOf(reg, w.priya.id, date);
+    expect([d('2026-11-02').status, d('2026-11-03').status, d('2026-11-04').status]).toEqual(['present', 'present', 'half_short']);
+    expect(d('2026-11-04').label).toBe('Half day (short hours)');
+    expect((await admin.put(`/api/offices/${w.o1.id}/grace`).send({ graceMinutes: 10 })).status).toBe(422);
+  });
+
+  it('refuses an end time that is not after the start', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ startTime: '10:00', endTime: '09:00' })).status).toBe(422);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'sometimes' })).status).toBe(422);
+  });
+});

@@ -3,13 +3,13 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { homeFor, useAuth } from '../auth';
 import { useInvite } from '../api/hooks';
-import { Button, cx, ErrorBox, Field, Icon, Skeleton, useAction } from '../ui';
+import { Button, cx, ErrorBox, Field, Icon, Logo, Skeleton, useAction } from '../ui';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-full lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <div className="hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
-        <div className="font-serif text-2xl font-semibold">SBM Management</div>
+        <div className="flex items-center gap-4"><Logo height={64} /><div className="font-serif text-2xl font-semibold">SBM Management</div></div>
         <div>
           <div className="mb-4 h-1 w-12 rounded-full bg-brass" />
           <p className="max-w-sm font-serif text-3xl font-semibold leading-snug">Attendance, leave and salary for all three offices.</p>
@@ -33,7 +33,7 @@ export function Login() {
   if (user) return <Navigate to={homeFor(user)} replace />;
   return (
     <Shell>
-      <div className="mb-8 font-serif text-xl font-semibold lg:hidden">SBM Management</div>
+      <Logo variant="full" height={96} className="mb-8 lg:hidden" />
       <h1 className="font-serif text-[28px] font-semibold">Sign in</h1>
       <p className="mt-1 text-slate">Use your work email.</p>
       <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); act.run(email, password); }}>
@@ -55,7 +55,7 @@ export function ForgotPassword() {
   const act = useAction(async () => { await api.forgotPassword(email); setSent(true); });
   return (
     <Shell>
-      <div className="mb-8 font-serif text-xl font-semibold lg:hidden">SBM Management</div>
+      <Logo variant="full" height={96} className="mb-8 lg:hidden" />
       {sent ? (
         <>
           <span className="anim-pop flex h-14 w-14 items-center justify-center rounded-full bg-present text-white"><Icon name="check" size={28} /></span>

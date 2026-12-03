@@ -10,10 +10,21 @@ export type ViewStatus = 'present' | 'half_late' | 'half_short' | 'missing' | 'a
 export type LeaveType = 'CL' | 'PL' | 'UNPAID';
 export type HalfDay = 'none' | 'first' | 'second';
 
+/**
+ * fixed: a first punch after the start plus grace is a half day, whatever happens later. On time, the day is
+ * full when the last punch is at or after the end time, or when the full-day hours were worked.
+ * flexible: nobody is late. The day is full when the full-day hours were worked, at any time of day.
+ */
+export type AttendanceMode = 'fixed' | 'flexible';
+
 export interface OfficeRules {
-  /** Office start, seconds after midnight. A first punch up to 59 seconds later is still on time. */
+  /** Defaults to fixed. */
+  mode?: AttendanceMode;
+  /** Office start, seconds after midnight. A first punch up to 59 seconds later is still on time. Fixed offices only. */
   startSec: number;
-  /** Grace time added to the start, in seconds. 0 unless the office head or the admin set one. */
+  /** Office end, seconds after midnight. Fixed offices only. Defaults to the start plus the full-day hours. */
+  endSec?: number;
+  /** Grace time added to the start, in seconds. 0 unless the office head or the admin set one. Fixed offices only. */
   graceSec?: number;
   fullDayMin: number; // 9 h = 540
   halfDayMin: number; // 4.5 h = 270
@@ -123,8 +134,13 @@ export function classifyDay(a: DayInput): DayResult {
   // Hours = last minus first, to the minute. Breaks are not subtracted.
   base.workedMin = inMin !== null && outMin !== null ? Math.max(0, outMin - inMin) : 0;
   // 09:00:59 is on time, 09:01:00 is late. An office's grace time moves that line later.
-  const onTimeUntil = a.rules.startSec + (a.rules.graceSec ?? 0) + 59;
+  // A flexible office has no start rule, so nobody there is ever late.
+  const flexible = a.rules.mode === 'flexible';
+  const onTimeUntil = flexible ? Infinity : a.rules.startSec + (a.rules.graceSec ?? 0) + 59;
   base.late = lateSec !== null && lateSec > onTimeUntil;
+  // Fixed office: on time and still there at the end time is a full day, even with fewer than the full-day hours.
+  const endMin = Math.floor((a.rules.endSec ?? a.rules.startSec + a.rules.fullDayMin * 60) / 60);
+  const fullDay = () => base.workedMin >= a.rules.fullDayMin || (!flexible && outMin !== null && outMin >= endMin);
   base.otherOfficeId = a.punches.find(p => p.officeId !== a.homeOfficeId)?.officeId ?? null;
 
   // Weekly off or holiday: paid in full. Punches are still stored and shown.
@@ -149,7 +165,7 @@ export function classifyDay(a: DayInput): DayResult {
     if (half) return open('leave', `Half day leave (${leaveName(half.type)})`, { late: false });
     if (inMin === null) return open('not_in', STATUS_LABEL.not_in, { late: a.nowSec > onTimeUntil });
     if (outMin === null) return open('working', `In since ${clock(inMin)}`);
-    if (!base.late && base.workedMin >= a.rules.fullDayMin) return open('present', STATUS_LABEL.present);
+    if (!base.late && fullDay()) return open('present', STATUS_LABEL.present);
     return open('working', `Last punch ${clock(outMin)}`);
   }
 
@@ -158,8 +174,8 @@ export function classifyDay(a: DayInput): DayResult {
   if (inMin === null && outMin === null) { engine = 'ABSENT'; paid = 0; }                                        // 2. no punches
   else if (inMin === null || outMin === null) { engine = 'MISSING_PUNCH'; paid = 1; }                             // 3. one punch: decided before the lock
   else if (base.workedMin < a.rules.halfDayMin) { engine = 'ABSENT'; paid = 0; label = `Absent (under ${hoursText(a.rules.halfDayMin)} h)`; } // 4.
-  else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after the start plus grace
-  else if (base.workedMin < a.rules.fullDayMin) { engine = 'HALF_DAY_SHORT'; paid = 0.5; }                        // 6.
+  else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after the start plus grace (fixed only)
+  else if (!fullDay()) { engine = 'HALF_DAY_SHORT'; paid = 0.5; if (!flexible) label = 'Half day (left early)'; } // 6. short of the hours (and, fixed, out before the end)
   else { engine = 'PRESENT'; paid = 1; }                                                                          // 7.
 
   if (!half || engine === 'MISSING_PUNCH' || engine === 'PRESENT') return done(engine, paid, { ...halfExtra, ...(label ? { label } : {}) });

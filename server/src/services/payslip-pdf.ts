@@ -2,6 +2,7 @@
 import PDFDocument from 'pdfkit';
 import { fmtDate, fmtDay, fmtMonth } from '../lib/time';
 import type { Payslip } from './payroll';
+import { LOGO_JPEG, LOGO_SIZE } from './payslip-logo';
 
 const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // The built-in PDF fonts have no rupee sign, so amounts are written as "Rs.".
@@ -54,8 +55,14 @@ export function payslipPdf(p: Payslip): Promise<Buffer> {
     };
     const section = (title: string) => { doc.moveDown(0.8); doc.font('Helvetica-Bold').fontSize(9).fillColor(muted).text(title.toUpperCase(), left, doc.y, { characterSpacing: 0.8 }); doc.moveDown(0.4); rule(); };
 
-    doc.font('Helvetica-Bold').fontSize(20).fillColor(ink).text(c.company, left, 50);
-    doc.font('Helvetica').fontSize(11).fillColor(muted).text(c.office);
+    // The logo sits beside the company name, inside the same header height, so the page still fits.
+    const logoH = 54; const logoW = logoH * LOGO_SIZE.width / LOGO_SIZE.height;
+    doc.image(LOGO_JPEG, right - logoW, 34, { width: logoW, height: logoH });
+    const headW = right - left - logoW - 16;
+    doc.font('Helvetica-Bold').fontSize(20);
+    const nameSize = Math.max(12, Math.min(20, 20 * headW / doc.widthOfString(c.company)));
+    doc.fontSize(nameSize).fillColor(ink).text(c.company, left, 50 + (20 - nameSize) / 2, { width: headW });
+    doc.font('Helvetica').fontSize(11).fillColor(muted).text(c.office, { width: headW });
     doc.moveDown(0.8);
     doc.font('Helvetica-Bold').fontSize(14).fillColor(ink).text(c.title);
     doc.moveDown(0.3);

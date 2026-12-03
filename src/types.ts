@@ -19,8 +19,12 @@ export interface Settings {
   offices: (OfficeTimings & { name: string })[];
 }
 
-/** Set per office: when the day starts, the grace time after it (minutes, 0 by default), how many hours make a full or half day, and which Saturdays are off. */
-export interface OfficeTimings { startTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; }
+/**
+ * Set per office. fixed: be in by the start plus the grace time; a full day needs the last punch at the end time or the full-day hours.
+ * flexible: no start rule, nobody is late; a full day is the full-day hours between the first and last punch. Start and end are shown for reference.
+ */
+export type AttendanceMode = 'fixed' | 'flexible';
+export interface OfficeTimings { attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; }
 /** Which Saturdays an office has off. Sundays are always off. */
 export type SaturdayOff = 'second_fourth' | 'all' | 'none';
 
@@ -29,7 +33,7 @@ export interface UnregisteredTerminal { serial: string; firstSeen: LocalDateTime
 export interface UnmatchedPunch { id: string; terminalUserId: string; at: LocalDateTime; receivedAt: LocalDateTime; terminalName: string; officeId: string; officeName: string; }
 export interface RecentPunch { at: LocalDateTime; employeeId: string | null; name: string; terminalUserId: string; terminalName: string; matched: boolean; other: boolean; }
 
-export interface Office { id: string; number: number; name: string; address: string; startTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null; }
+export interface Office { id: string; number: number; name: string; address: string; attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null; }
 export interface OfficeSummary extends Office { headName: string | null; headcount: number; terminal: TerminalStatus | null; }
 
 export interface Employee {

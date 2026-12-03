@@ -127,7 +127,8 @@ function GraceTime() {
   const { scope, offices } = useScope();
   const qc = useQueryClient();
   const toast = useToast();
-  const list = offices.filter(o => scope === 'all' || o.id === scope);
+  // A flexible office has no start rule, so it has no grace time.
+  const list = offices.filter(o => (scope === 'all' || o.id === scope) && o.attendanceMode !== 'flexible');
   const [open, setOpen] = useState(false);
   const [mins, setMins] = useState<Record<string, string>>({});
   const value = (id: string, saved: number) => mins[id] ?? String(saved);

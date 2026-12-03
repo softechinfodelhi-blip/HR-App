@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom';
 import { useMyHome } from '../../api/hooks';
 import { firstName, fmtDate, fmtDateLong, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, fromMin, toMin } from '../../lib/format';
-import { onTimeUntil, rulesOf } from '../../lib/rules';
+import { isFlexible, onTimeUntil, rulesOf } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
 import type { MyHome as MyHomeData } from '../../types';
 import { Bar, Card, cx, Icon, Load, Ring, SectionTitle, Skeleton, Tag } from '../../ui';
@@ -81,6 +81,9 @@ function DayCard({ h }: { h: MyHomeData }) {
   if (d.status === 'wfh') {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Working from home</div><p className="mt-1 text-slate">Your work from home for today is approved. The day counts as present and no punch is needed.</p></>);
   }
+  if (d.status === 'not_in' && RULES.flexible) {
+    return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today · flexible hours</div><div className="mt-1 font-serif text-2xl font-semibold">Not in yet</div><p className="mt-1 text-slate">Come in when it suits you. A full day is {fmtNum(h.timings.fullDayHours)} hours between your first and last punch.</p></>);
+  }
   if (d.status === 'not_in') {
     const left = RULES.startMin - nowMin;
     return d.late
@@ -97,13 +100,17 @@ function DayCard({ h }: { h: MyHomeData }) {
   if (!d.inTime) {
     return wrap(<><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">{d.label}</div><p className="mt-1 text-slate">Punch in when you arrive. The half you work needs {fmtNum(h.timings.halfDayHours)} hours at the office.</p></>);
   }
-  const shown = d.outTime ? d.workedMin : Math.max(0, nowMin - toMin(d.inTime));
-  const fullAt = d.inTime ? fromMin(toMin(d.inTime) + RULES.fullDayMin) : null;
-  const done = shown >= RULES.fullDayMin;
+  const inMin = toMin(d.inTime);
+  const shown = d.outTime ? d.workedMin : Math.max(0, nowMin - inMin);
+  // Fixed office: the day is full at the end time or after the full-day hours, whichever comes first.
+  const fullAtMin = RULES.flexible ? inMin + RULES.fullDayMin : Math.min(inMin + RULES.fullDayMin, Math.max(inMin, RULES.endMin));
+  const fullAt = fromMin(fullAtMin);
+  const target = Math.max(1, fullAtMin - inMin);
+  const done = shown >= target;
   return wrap(
     <div className="flex items-center gap-5">
-      <Ring value={shown / RULES.fullDayMin} size={104} color={done ? 'var(--color-present)' : 'var(--color-brass)'}>
-        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {fmtNum(h.timings.fullDayHours)} h</span>
+      <Ring value={shown / target} size={104} color={done ? 'var(--color-present)' : 'var(--color-brass)'}>
+        <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {target === RULES.fullDayMin ? `${fmtNum(h.timings.fullDayHours)} h` : fmtDuration(target)}</span>
       </Ring>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">{dayChip(d)}{d.late && <Tag tone="absent">Half day (late)</Tag>}{d.manual && <Tag tone="brass">Manual</Tag>}</div>
@@ -125,15 +132,18 @@ function StreakCard({ h }: { h: MyHomeData }) {
   const next = STREAKS.find(n => current < n) ?? 100;
   const milestone = STREAKS.includes(current);
   const start = fmtTime(onTimeUntil(h.timings));
+  const flexible = isFlexible(h.timings);
   return (
     <section>
-      <SectionTitle>On-time streak</SectionTitle>
+      <SectionTitle>{flexible ? 'Full-day streak' : 'On-time streak'}</SectionTitle>
       <Card className="p-5">
         <div className="flex items-center gap-4">
           <span key={current} className={cx('flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brass/15 text-brass', milestone && 'anim-pop')}><Icon name="flame" size={28} /></span>
           <div className="min-w-0 flex-1">
             <div className="font-serif text-[28px] font-semibold leading-none tnum">{current} <span className="text-lg">{current === 1 ? 'day' : 'days'}</span></div>
-            <p className="mt-1 text-slate">{current === 0 ? `The streak restarted. Be in by ${start} and stay the full day to start a new one.` : milestone ? `A ${current} day milestone. Well done.` : `In by ${start} with full hours, ${current} working days in a row.`}</p>
+            <p className="mt-1 text-slate">{flexible
+              ? (current === 0 ? 'The streak restarted. Work a full day to start a new one.' : milestone ? `A ${current} day milestone. Well done.` : `A full day, ${current} working days in a row.`)
+              : (current === 0 ? `The streak restarted. Be in by ${start} and stay the full day to start a new one.` : milestone ? `A ${current} day milestone. Well done.` : `In by ${start} with full hours, ${current} working days in a row.`)}</p>
           </div>
           <div className="text-right"><div className="text-[12px] uppercase tracking-wide text-slate">Best</div><div className="font-serif text-xl font-semibold tnum">{best}</div></div>
         </div>
@@ -142,7 +152,7 @@ function StreakCard({ h }: { h: MyHomeData }) {
           {h.badges.map(b => (
             <div key={b.key} className="text-center" title={b.hint}>
               <span className={cx('mx-auto flex h-10 w-10 items-center justify-center rounded-full border-2', b.earned ? 'border-brass bg-brass/15 text-brass' : 'border-dashed border-mist text-off')}><Icon name="star" size={18} /></span>
-              <div className={cx('mt-1 text-[11px] leading-tight', b.earned ? 'font-medium' : 'text-slate')}>{b.label}</div>
+              <div className={cx('mt-1 text-[11px] leading-tight', b.earned ? 'font-medium' : 'text-slate')}>{flexible ? b.label.replace(' days on time', ' full days') : b.label}</div>
             </div>
           ))}
         </div>
@@ -154,7 +164,9 @@ function StreakCard({ h }: { h: MyHomeData }) {
 function Welcome({ h }: { h: MyHomeData }) {
   const start = fmtTime(onTimeUntil(h.timings));
   const items = [
-    [`Be in by ${start}`, `A punch in after ${start} counts as a half day. A full day is ${fmtNum(h.timings.fullDayHours)} hours between your first and last punch.`],
+    isFlexible(h.timings)
+      ? ['Flexible hours', `Come in when it suits you. A full day is ${fmtNum(h.timings.fullDayHours)} hours between your first and last punch. Under ${fmtNum(h.timings.halfDayHours)} hours the day is absent.`]
+      : [`Be in by ${start}`, `A punch in after ${start} counts as a half day, however late you stay. A full day is in by ${start} and out at ${fmtTime(h.timings.endTime)}, or ${fmtNum(h.timings.fullDayHours)} hours.`],
     ['Punch in and out at the terminal', `Your terminal ID is ${h.employee.terminalUserId}. Your office head will enrol your fingerprint.`],
     ['Leave and payslips are here', 'Apply for leave, or ask to work from home, from the Leave tab. Your payslip appears under Payslips after each month is locked.'],
   ];

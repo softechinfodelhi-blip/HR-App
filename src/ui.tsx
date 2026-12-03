@@ -8,6 +8,19 @@ import { addMonths, fmtMonth, initials } from './lib/format';
 export function cx(...a: (string | false | null | undefined)[]) { return a.filter(Boolean).join(' '); }
 export const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
+// ---------- brand ----------
+// Vector files in public/brand, converted from docs/SBM Logo.pdf.
+// "mark" is the emblem (ring, bull, SBM) for small spaces and dark surfaces;
+// "full" adds "Management Consulting Private Limited" and needs a light surface.
+const LOGO = {
+  mark: { src: '/brand/sbm-mark.svg', ratio: 1 },
+  full: { src: '/brand/sbm-logo.svg', ratio: 479.25 / 362.5 },
+};
+export function Logo({ variant = 'mark', height, className }: { variant?: keyof typeof LOGO; height: number; className?: string }) {
+  const l = LOGO[variant];
+  return <img src={l.src} alt="SBM Management Consulting" height={height} width={Math.round(height * l.ratio)} className={cx('shrink-0 select-none', className)} draggable={false} />;
+}
+
 // ---------- icons ----------
 const PATHS: Record<string, string> = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',

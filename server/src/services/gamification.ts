@@ -125,11 +125,14 @@ const CACHE_MS = 60_000;
  * Share of expected check-ins that were on time, for one office and month, to date.
  * Expected: every finished working day of every person, except full-day leave and work from home. On time: checked in by the office start time, plus its grace time.
  * Today counts for someone once they have punched in.
+ * A flexible office has no start time, so it has no rate (null) and never competes for office of the month.
  */
 export async function officeOnTimeRate(db: Db, officeId: string, month: Month): Promise<OfficeRate> {
   const key = `${officeId}|${month}|${today()}`;
   const hit = cache.get(key);
   if (!isTest && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const office = await db.office.findUnique({ where: { id: officeId }, select: { attendanceMode: true } });
+  if (office?.attendanceMode === 'flexible') return { officeId, month, expected: 0, onTime: 0, rate: null };
   const d = monthDays(month);
   const emps = await db.employee.findMany({ where: { officeId, ...employedWhere(d[0], d[d.length - 1]) }, select: empSelect });
   const days = await computeMonth(db, emps, month);
