@@ -111,7 +111,7 @@ export function employeeRoutes(): Router {
     const a = actorOf(req);
     const body = parse(z.object({
       type: z.enum(['CL', 'PL']),
-      days: z.coerce.number().min(-366).max(366).multipleOf(0.5, 'Use whole or half days.').refine(n => n !== 0, 'Enter the number of days to add or take away.'),
+      days: z.coerce.number().min(-366).max(366).multipleOf(0.25, 'Use whole, half or quarter days, such as 1.25.').refine(n => n !== 0, 'Enter the number of days to add or take away.'),
       note: z.string().trim().min(1, 'Write why the balance is being changed.').max(300),
     }), req.body);
     await prisma.$transaction(async tx => {

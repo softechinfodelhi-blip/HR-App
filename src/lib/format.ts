@@ -57,8 +57,9 @@ const inr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFr
 const inr0 = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 export function fmtMoney(n: number): string { return `₹${inr.format(n)}`; }
 export function fmtMoney0(n: number): string { return `₹${inr0.format(n)}`; }
-export function fmtNum(n: number): string { return Number.isInteger(n) ? String(n) : n.toFixed(1); }
-export function fmtDays(n: number): string { return `${fmtNum(n)} ${n === 1 || n === 0.5 ? 'day' : 'days'}`; }
+/** Up to two decimals, so a monthly credit of 1.25 days shows as 1.25 (not 1.3). */
+export function fmtNum(n: number): string { return String(Math.round((n + Number.EPSILON) * 100) / 100); }
+export function fmtDays(n: number): string { return `${fmtNum(n)} ${n > 0 && n <= 1 ? 'day' : 'days'}`; }
 export function fmtDuration(min: number): string { return `${Math.floor(min / 60)} h ${pad(min % 60)} m`; }
 export function initials(name: string): string { return name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase(); }
 export function firstName(name: string): string { return name.split(' ')[0]; }

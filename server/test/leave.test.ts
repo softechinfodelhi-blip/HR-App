@@ -1,7 +1,7 @@
 // Leave: ledger, credit, year end, requests, approval, escalation and notifications.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db';
-import { dbDate, setNow } from '../src/lib/time';
+import { dbDate, fmtDays, setNow } from '../src/lib/time';
 import { leaveBookkeeping } from '../src/jobs';
 import { closeLeaveYear, creditFromMonth, creditLeave, escalateRequests, ledgerSums, monthlyShare } from '../src/services/leave';
 import { makeEmployee, resetDb, signIn, world, type Agent } from './helpers';
@@ -38,6 +38,11 @@ describe('monthly credit', () => {
   it('credits quota / 12, and the twelve shares add up to the quota', () => {
     expect(monthlyShare(12, 1)).toBe(1);
     expect(monthlyShare(18, 7)).toBe(1.5);
+    // 15 a year is 1.25 every month, not rounded to a half or whole day.
+    for (let n = 1; n <= 12; n++) expect(monthlyShare(15, n)).toBe(1.25);
+    expect(fmtDays(1.25)).toBe('1.25 days');
+    expect(fmtDays(3.75)).toBe('3.75 days');
+    expect(fmtDays(0.25)).toBe('0.25 day');
     for (const quota of [12, 18, 10, 7, 15.5, 0]) {
       const total = Array.from({ length: 12 }, (_, i) => monthlyShare(quota, i + 1)).reduce((a, b) => a + b, 0);
       expect(Math.round(total * 100) / 100).toBe(quota);
@@ -392,6 +397,17 @@ describe('escalation', () => {
 });
 
 describe('ledger, adjustments and the leave calendar', () => {
+  it('a 15-day quota credits 1.25 a month, and an adjustment can be in quarter days', async () => {
+    await prisma.leaveQuota.upsert({ where: { employeeId_year: { employeeId: w.priya.id, year: 2026 } }, update: { clPerYear: 15, plPerYear: 15 }, create: { employeeId: w.priya.id, year: 2026, clPerYear: 15, plPerYear: 15 } });
+    await creditLeave(prisma, '2026-03');
+    expect(await ledgerSums(prisma, w.priya.id)).toMatchObject({ CL: 3.75, PL: 3.75 });
+    const head = await signIn(w.head1.email);
+    const adjust = (days: number) => head.post(`/api/employees/${w.priya.id}/leave-adjustments`).send({ type: 'CL', days, note: 'Quarter day' });
+    expect((await adjust(0.3)).status).toBe(422); // quarter days at the finest
+    expect((await adjust(0.25)).status).toBe(204);
+    expect(await ledgerSums(prisma, w.priya.id)).toMatchObject({ CL: 4 });
+  });
+
   it('shows every entry behind a balance, and an adjustment is audited', async () => {
     await creditLeave(prisma, '2026-02');
     const head = await signIn(w.head1.email);
