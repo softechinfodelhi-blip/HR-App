@@ -133,6 +133,24 @@ describe('correction requests', () => {
     expect((await head.post(`/api/requests/${res.body.id}/decision`).send({ decision: 'rejected', comment: 'x' })).status).toBe(409);
   });
 
+  it('today is corrected from tomorrow: not by the employee, the head or the admin', async () => {
+    // Tue 10 Nov, 12:00 noon. In at 8:55 and the terminal missed nothing yet.
+    await punch(w.priya, ['2026-11-10 08:55']);
+    const { res } = await ask('2026-11-10', { outTime: '18:00', reason: 'Forgot to punch out' });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe('Today can be corrected from tomorrow, once the day is over.');
+    for (const who of [w.head1, w.admin]) {
+      const s = await signIn(who.email);
+      expect((await s.put(`/api/attendance/days/${w.priya.id}/2026-11-10/manual`).send({ outTime: '18:00', reason: 'Left at six' })).status).toBe(422);
+      expect((await s.get(`/api/attendance/days/${w.priya.id}/2026-11-10`)).body.canCorrect).toBe(false);
+      expect((await s.get(`/api/attendance/days/${w.priya.id}/2026-11-09`)).body.canCorrect).toBe(true);
+    }
+    // The next day it can be corrected.
+    setNow('2026-11-11T04:30:00Z');
+    expect((await ask('2026-11-10', { outTime: '18:00', reason: 'Forgot to punch out' })).res.status).toBe(201);
+    expect((await (await signIn(w.head1.email)).put(`/api/attendance/days/${w.aarav.id}/2026-11-10/manual`).send({ inTime: '09:00', outTime: '18:00', reason: 'Terminal was down' })).status).toBeLessThan(300);
+  });
+
   it('a rejection needs a comment and changes nothing', async () => {
     await punch(w.priya, ['2026-11-06 08:55']);
     const { res } = await ask();
@@ -436,5 +454,79 @@ describe('office attendance types', () => {
     const admin = await signIn(w.admin.email);
     expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ startTime: '10:00', endTime: '09:00' })).status).toBe(422);
     expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'sometimes' })).status).toBe(422);
+  });
+});
+
+describe('client visits', () => {
+  // Tue 10 Nov 2026, 2:30 PM office time.
+  beforeEach(() => { setNow('2026-11-10T09:00:00Z'); });
+  const send = async (who: { email: string }, body: object = { client: 'Sharma Traders', reason: 'Product demo' }) => {
+    const s = await signIn(who.email);
+    return { s, res: await s.post('/api/corrections/client-visit').send(body) };
+  };
+
+  it('punch out, send a note, the head approves: the out time counts as the office out time', async () => {
+    await punch(w.priya, ['2026-11-10 08:58', '2026-11-10 14:00']);
+    const { s: priya, res } = await send(w.priya);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ kind: 'correction', clientVisit: true, client: 'Sharma Traders', leftAt: '14:00', outTime: '18:00', status: 'pending',
+      title: 'Client visit · Tue 10 Nov', detail: 'Sharma Traders · Left 2:00 PM · Out counted as 6:00 PM' });
+    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.head1.userId } })).payload).toMatchObject({ text: 'Priya Nair left at 2:00 PM for a client visit (Sharma Traders)' });
+    // Waiting: the day is judged on the punches alone.
+    expect((await priya.get(`/api/attendance/days/${w.priya.id}/2026-11-10`)).body.day).toMatchObject({ outTime: '14:00', manual: false });
+
+    const head = await signIn(w.head1.email);
+    expect((await head.post(`/api/requests/${res.body.id}/decision`).send({ decision: 'approved' })).status).toBe(204);
+    const day = await head.get(`/api/attendance/days/${w.priya.id}/2026-11-10`);
+    expect(day.body.day).toMatchObject({ status: 'present', label: 'Present (client visit)', inTime: '08:58', outTime: '18:00', manual: true, clientVisit: true });
+    expect(day.body.manual).toMatchObject({ clientVisit: true, client: 'Sharma Traders', outTime: '18:00', byName: 'Vikram Singh' });
+    expect(day.body.punches.map((p: { time: string }) => p.time)).toEqual(['08:58', '14:00']); // the punches are untouched
+    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.priya.userId } })).payload).toMatchObject({ text: 'Your client visit on Tue 10 Nov was approved' });
+    expect(await prisma.auditLog.count({ where: { action: { in: ['Client visit requested', 'Client visit approved'] } } })).toBe(2);
+    // The day is closed with the counted out time.
+    await finalizeDay(prisma, '2026-11-10');
+    expect(await stored(w.priya.id, '2026-11-10')).toMatchObject({ status: 'PRESENT', isManual: true, flags: expect.objectContaining({ clientVisit: true }) });
+    // Only one per day.
+    expect((await send(w.priya)).res.status).toBe(409);
+  });
+
+  it('needs a punch in and a punch out, today, before the out time', async () => {
+    expect((await send(w.priya)).res.body.message).toMatch(/no punch in/);
+    await punch(w.priya, ['2026-11-10 08:58']);
+    expect((await send(w.priya)).res.body.message).toMatch(/Punch out at the terminal/);
+    await punch(w.priya, ['2026-11-10 14:00']);
+    expect((await send(w.priya, { client: '', reason: 'x' })).res.status).toBe(422);
+    expect((await send(w.priya)).res.status).toBe(201);
+    expect((await send(w.priya)).res.status).toBe(409); // one waiting already
+    // Out at the end time already counts as a full day.
+    await punch(w.aarav, ['2026-11-10 09:00', '2026-11-10 18:05']);
+    setNow('2026-11-10T13:00:00Z');
+    expect((await send(w.aarav)).res.body.message).toMatch(/already counts as a full day/);
+  });
+
+  it('a late punch in stays a half day; a punch after coming back still counts', async () => {
+    await punch(w.priya, ['2026-11-10 09:20', '2026-11-10 13:00']);
+    const { res } = await send(w.priya);
+    const head = await signIn(w.head1.email);
+    await head.post(`/api/requests/${res.body.id}/decision`).send({ decision: 'approved' });
+    expect((await head.get(`/api/attendance/days/${w.priya.id}/2026-11-10`)).body.day).toMatchObject({ status: 'working', late: true, outTime: '18:00' });
+    await finalizeDay(prisma, '2026-11-10');
+    expect(await stored(w.priya.id, '2026-11-10')).toMatchObject({ status: 'HALF_DAY_LATE' });
+    // Back at the office and out at 7:30 PM: the later punch wins.
+    await punch(w.priya, ['2026-11-10 19:30']);
+    expect((await stored(w.priya.id, '2026-11-10'))!.checkOut!.toISOString()).toBe('2026-11-10T14:00:00.000Z');
+  });
+
+  it('flexible office: the out time counts as the punch in plus the full-day hours; a Saturday uses the Saturday timing', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'flexible', startTime: '10:00', endTime: '19:00' })).status).toBe(204);
+    await punch(w.priya, ['2026-11-10 10:15', '2026-11-10 14:00']);
+    expect((await send(w.priya)).res.body).toMatchObject({ outTime: '19:15', detail: 'Sharma Traders · Left 2:00 PM · Out counted as 7:15 PM' });
+
+    // Sat 7 Nov is a working Saturday, 9:30 to 2:00 PM.
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ attendanceMode: 'fixed', startTime: '09:00', endTime: '18:00', saturdayOff: 'second_fourth', saturdayTiming: 'own', satStartTime: '09:30', satEndTime: '14:00', satFullDayHours: 4.5, satMinHalfDayHours: 2 })).status).toBe(204);
+    setNow('2026-11-07T06:00:00Z'); // Sat 7 Nov, 11:30 AM
+    await punch(w.aarav, ['2026-11-07 09:25', '2026-11-07 11:00']);
+    expect((await send(w.aarav)).res.body).toMatchObject({ outTime: '14:00' });
   });
 });

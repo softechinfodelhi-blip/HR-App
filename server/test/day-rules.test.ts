@@ -306,3 +306,24 @@ describe('office calendar', () => {
     expect(workingDaysElapsed('2026-11-13', '2026-11-17', emptyCalendar())).toBe(2);
   });
 });
+
+describe('client visit', () => {
+  const FIXED = { rules: { mode: 'fixed' as const, startSec: sec('09:00'), endSec: sec('18:00'), fullDayMin: 540, halfDayMin: 270 } };
+  const visit = (outMin: number) => ({ correction: { id: 'c1', inMin: null, outMin, clientVisit: true } });
+
+  it('the out time counts as the standard out time and the day is present', () => {
+    expect(day(['09:00', '14:00'], { ...FIXED, ...visit(18 * 60) })).toMatchObject({
+      engine: 'PRESENT', paidFraction: 1, outTime: '18:00', workedMin: 540, manual: true, clientVisit: true, label: 'Present (client visit)',
+    });
+  });
+  it('a late punch in is still a half day', () => {
+    expect(day(['09:20', '13:00'], { ...FIXED, ...visit(18 * 60) })).toMatchObject({ engine: 'HALF_DAY_LATE', paidFraction: 0.5, late: true, clientVisit: true });
+  });
+  it('a later real punch out wins over the standard out time', () => {
+    expect(day(['09:00', '14:00', '19:30'], { ...FIXED, ...visit(18 * 60) })).toMatchObject({ engine: 'PRESENT', outTime: '19:30' });
+  });
+  it('an ordinary correction still replaces the out time', () => {
+    expect(day(['09:00', '19:30'], { ...FIXED, correction: { id: 'c1', inMin: null, outMin: 17 * 60 } })).toMatchObject({ outTime: '17:00' });
+    expect(day(['09:00', '19:30'], { ...FIXED, correction: { id: 'c1', inMin: null, outMin: 17 * 60 } }).clientVisit).toBeUndefined();
+  });
+});

@@ -112,9 +112,10 @@ export function attendanceRoutes(): Router {
       // Exactly what the terminals recorded. These never change.
       punches: punches.map(p => ({ time: hhmmOf(p.punchTime), at: localDateTime(p.punchTime), terminalName: p.device.name, officeName: names.get(p.device.officeId) ?? '', other: p.device.officeId !== e.officeId })),
       // The approved correction in force for this day: who approved it and when.
-      manual: applied ? { employeeId: e.id, date, inTime: applied.claimedIn, outTime: applied.claimedOut, reason: applied.reason, byId: applied.decidedById, byName: (applied.decidedById && who.get(applied.decidedById)) || '', at: applied.decidedAt ? localDateTime(applied.decidedAt) : null } : null,
+      manual: applied ? { employeeId: e.id, date, inTime: applied.claimedIn, outTime: applied.claimedOut, reason: applied.reason, clientVisit: applied.kind === 'client_visit', client: applied.client, byId: applied.decidedById, byName: (applied.decidedById && who.get(applied.decidedById)) || '', at: applied.decidedAt ? localDateTime(applied.decidedAt) : null } : null,
       requests: [...requests.map(c => correctionRow(c, a, who)), ...leaves.map(l => leaveRow(l, a, who)), ...wfhs.map(x => wfhRow(x, a, who))],
-      canCorrect: canManage(a, e) && !locked && date <= today() && date >= ymdFromDb(e.joiningDate),
+      // Today is corrected from tomorrow, once its punches are all in.
+      canCorrect: canManage(a, e) && !locked && date < today() && date >= ymdFromDb(e.joiningDate),
       lockedNote: locked ? `${fmtMonth(monthOf(date))} is locked. Figures cannot change.` : null,
     });
   });

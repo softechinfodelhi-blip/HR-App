@@ -36,6 +36,19 @@ export function saturdayHoursOf<O extends OfficeHours & SaturdayHours>(o: O): Of
   if (o.saturdayTiming !== 'own' || o.saturdayOff === 'all' || !o.satStartTime || o.satFullDayHours === undefined || o.satMinHalfDayHours === undefined) return null;
   return { attendanceMode: o.attendanceMode, startTime: o.satStartTime, endTime: o.satEndTime, fullDayHours: o.satFullDayHours, minHalfDayHours: o.satMinHalfDayHours, graceMinutes: o.satGraceMinutes ?? 0 };
 }
+/** The rules in force on a date: a working Saturday uses the office's own Saturday timing when it has one. */
+export const rulesOnDate = (o: OfficeHours & SaturdayHours, date: Ymd): OfficeRules => {
+  const sat = dow(date) === 6 ? saturdayHoursOf(o) : null;
+  return rulesOf(sat ?? o);
+};
+/**
+ * The out time a client visit counts as, minutes after midnight: the office end time, or for a flexible office
+ * the first punch plus the full-day hours. Never past 23:59.
+ */
+export function standardOutMin(r: OfficeRules, inMin: number): number {
+  const end = r.mode === 'flexible' ? inMin + r.fullDayMin : Math.floor((r.endSec ?? r.startSec + r.fullDayMin * 60) / 60);
+  return Math.min(end, 23 * 60 + 59);
+}
 /** An office's attendance type, timings, grace time and Saturdays off, as the screens show them. `saturday` is set when working Saturdays have their own timing. */
 export const timingsOf = (o: OfficeHours & SaturdayHours) => {
   const sat = saturdayHoursOf(o);
@@ -126,7 +139,7 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
         date, today: todayYmd, nowSec, todayClosed: opts.closeToday || nowSec >= FINALIZE_SEC,
         kind: dayKind(date, calendars.get(e.officeId)!), rules: rulesOn(e.officeId, date), joinDate, lastWorkingDate, homeOfficeId: e.officeId,
         punches: e.terminalUserId ? punchMap.get(`${e.terminalUserId}|${date}`) ?? [] : [],
-        correction: c ? { id: c.id, inMin: toMin(c.claimedIn), outMin: toMin(c.claimedOut) } : null,
+        correction: c ? { id: c.id, inMin: toMin(c.claimedIn), outMin: toMin(c.claimedOut), clientVisit: c.kind === 'client_visit' } : null,
         leave: l ? { type: l.type, half: l.halfDay } : null,
         wfh: myWfh.some(x => x.from <= date && date <= x.to),
       }));
@@ -149,7 +162,7 @@ function fromRow(r: Row): DayResult {
     date: ymdFromDb(r.date), engine: r.status, paidFraction: paid, closed: true, status: f.status ?? 'present', label: f.label ?? '',
     inTime: r.checkIn ? hhmmOf(r.checkIn) : null, outTime: r.checkOut ? hhmmOf(r.checkOut) : null, workedMin: f.workedMin ?? 0,
     unpaid: 1 - paid, late: !!f.late, manual: r.isManual, correctionId: f.correctionId ?? null, otherOfficeId: f.otherOfficeId ?? null,
-    leaveType: f.leaveType, halfLeave: f.halfLeave, holidayName: f.holidayName,
+    leaveType: f.leaveType, halfLeave: f.halfLeave, holidayName: f.holidayName, ...(f.clientVisit ? { clientVisit: true } : {}),
   };
 }
 
@@ -159,7 +172,7 @@ function rowData(d: DayResult, finalized: boolean) {
       hours: Math.round((d.workedMin / 60) * 100) / 100, status: d.engine!, paidFraction: d.paidFraction!, isManual: d.manual, finalized, computedAt: now(),
       flags: {
         status: d.status, label: d.label, workedMin: d.workedMin, late: d.late, correctionId: d.correctionId, otherOfficeId: d.otherOfficeId,
-        otherOffice: !!d.otherOfficeId, leaveType: d.leaveType ?? null, halfLeave: d.halfLeave ?? false, holidayName: d.holidayName ?? null,
+        otherOffice: !!d.otherOfficeId, leaveType: d.leaveType ?? null, halfLeave: d.halfLeave ?? false, holidayName: d.holidayName ?? null, clientVisit: d.clientVisit ?? false,
       },
   };
 }
@@ -242,12 +255,14 @@ export async function alertSilentTerminals(db: Db): Promise<number> {
 export interface DayView {
   date: Ymd; status: DayResult['status']; label: string; inTime: string | null; outTime: string | null; workedMin: number;
   unpaid: number; late: boolean; manual: boolean; otherOffice: string | null; leaveType?: string; halfLeave?: boolean; holidayName?: string;
+  /** The out time comes from an approved client visit. */
+  clientVisit?: boolean;
 }
 export function toView(d: DayResult, officeNames: Map<string, string>): DayView {
   return {
     date: d.date, status: d.status, label: d.label, inTime: d.inTime, outTime: d.outTime, workedMin: d.workedMin, unpaid: d.unpaid, late: d.late,
     manual: d.manual, otherOffice: d.otherOfficeId ? officeNames.get(d.otherOfficeId) ?? 'Another office' : null,
-    leaveType: d.leaveType, halfLeave: d.halfLeave, holidayName: d.holidayName,
+    leaveType: d.leaveType, halfLeave: d.halfLeave, holidayName: d.holidayName, ...(d.clientVisit ? { clientVisit: true } : {}),
   };
 }
 export async function officeNameMap(db: Db): Promise<Map<string, string>> {

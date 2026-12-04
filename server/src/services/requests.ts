@@ -3,8 +3,10 @@ import { Prisma, type Db } from '../db';
 import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { adminUserIds, headUserId, notify } from '../lib/notify';
-import { dbDate, fmtDate, localDateTime, now, today, ymdFromDb, type Ymd } from '../lib/time';
-import { recomputeDay } from './attendance';
+import { addDays, dbDate, fmtDate, istToUtc, localDateTime, now, secondsOfDay, today, ymdFromDb, type Ymd } from '../lib/time';
+import { recomputeDay, rulesOnDate, standardOutMin, timingsSelect } from './attendance';
+import { dayKind, loadCalendars } from './calendar';
+import { firstAndLast } from './day-rules';
 import { assertOpen } from './locks';
 import { type Actor, canManage } from './permissions';
 
@@ -19,6 +21,8 @@ export interface RequestRow {
   direct?: boolean;
   /** Present on corrections. */
   inTime?: string | null; outTime?: string | null;
+  /** A correction that is a client visit: the client or place, and the punch out when it was sent. */
+  clientVisit?: boolean; client?: string | null; leftAt?: string | null;
   /** Present on leave. */
   leaveType?: 'CL' | 'PL' | 'UNPAID'; from?: Ymd; to?: Ymd; halfDay?: 'none' | 'first' | 'second'; half?: boolean; days?: number;
   /** Approved leave or work from home this person may cancel. */
@@ -41,15 +45,18 @@ export async function userNames(db: Db, ids: (string | null | undefined)[]): Pro
 
 export function correctionRow(c: CorrectionFull, actor: Actor, names: Map<string, string>): RequestRow {
   const e = c.employee; const date = ymdFromDb(c.date);
+  const visit = c.kind === 'client_visit';
   return {
     id: c.id, kind: 'correction', employeeId: e.id, employeeName: e.name, employeeCode: e.code, officeId: e.officeId, officeName: e.office.name,
-    title: `Correction · ${fmtDate(date)}`, detail: timesText(c.claimedIn, c.claimedOut), reason: c.reason, status: c.status, createdAt: localDateTime(c.createdAt),
+    title: `${visit ? 'Client visit' : 'Correction'} · ${fmtDate(date)}`, reason: c.reason,
+    detail: visit ? [c.client, c.leftAt && `Left ${clock(c.leftAt)}`, c.claimedOut && `Out counted as ${clock(c.claimedOut)}`].filter(Boolean).join(' · ') : timesText(c.claimedIn, c.claimedOut), status: c.status, createdAt: localDateTime(c.createdAt),
     escalated: c.status === 'pending' && !!c.escalatedAt, fromHead: e.office.headEmployeeId === e.id,
     // Nobody decides their own request: a head's own request can only be decided by the admin.
     canAct: c.status === 'pending' && canManage(actor, e),
     decidedByName: (c.decidedById && names.get(c.decidedById)) || undefined, decidedAt: c.decidedAt ? localDateTime(c.decidedAt) : undefined,
     comment: c.comment ?? undefined, dates: [date], direct: !!c.createdById && c.createdById === c.decidedById && c.createdById !== e.user?.id,
     inTime: c.claimedIn, outTime: c.claimedOut,
+    ...(visit ? { clientVisit: true, client: c.client, leftAt: c.leftAt } : {}),
   };
 }
 
@@ -64,8 +71,11 @@ function checkTimes(t: TimesInput) {
   if (!t.inTime && !t.outTime) fail(422, 'Enter an in time or an out time.');
   if (t.inTime && t.outTime && t.outTime <= t.inTime) fail(422, 'The out time must be after the in time.');
 }
-async function checkDate(db: Db, e: { officeId: string; joiningDate: Date; lastWorkingDate: Date | null }, date: Ymd) {
-  if (date > today()) fail(422, 'Only today or a past day can be corrected.');
+/** Today is corrected from tomorrow, once its punches are all in. Only a client visit is sent the same day. */
+export const TODAY_NOT_YET = 'Today can be corrected from tomorrow, once the day is over.';
+async function checkDate(db: Db, e: { officeId: string; joiningDate: Date; lastWorkingDate: Date | null }, date: Ymd, sameDay = false) {
+  if (date > today()) fail(422, 'A day that has not happened yet cannot be corrected.');
+  if (date === today() && !sameDay) fail(422, TODAY_NOT_YET);
   if (date < ymdFromDb(e.joiningDate) || (e.lastWorkingDate && date > ymdFromDb(e.lastWorkingDate))) fail(422, 'This date is outside the time the person worked here.');
   await assertOpen(db, e.officeId, [date]);
 }
@@ -83,6 +93,43 @@ export async function requestCorrection(db: Db, actor: Actor, input: TimesInput 
   });
   await audit(db, actor, { action: 'Correction requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(input.date)}. ${timesText(input.inTime, input.outTime)}`, new: { date: input.date, inTime: input.inTime, outTime: input.outTime, reason: input.reason } });
   for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'correction_requested', text: `${e.name} asked to correct ${fmtDate(input.date)}`, link: '/attendance/corrections' });
+  return c;
+}
+
+const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+export interface ClientVisitInput { client: string; reason: string; }
+/**
+ * An employee punched out to go to a client and goes home from there. Asked for the same day, after the punch out.
+ * Once the office head approves, the day's out time counts as the office's standard out time (the Saturday timing
+ * on a Saturday; for a flexible office, the first punch plus the full-day hours). The punches are never changed,
+ * and a punch in after the start is still late.
+ */
+export async function requestClientVisit(db: Db, actor: Actor, input: ClientVisitInput): Promise<CorrectionFull> {
+  if (!actor.employeeId) fail(403, 'The admin account has no attendance.');
+  const date = today();
+  const e = await db.employee.findUniqueOrThrow({ where: { id: actor.employeeId }, include: { office: { select: { headEmployeeId: true, ...timingsSelect } } } });
+  await checkDate(db, e, date, true);
+  const kind = dayKind(date, (await loadCalendars(db, [e.officeId], date, date)).get(e.officeId)!);
+  if (kind.kind !== 'working') fail(422, 'Today is not a working day, so there is nothing to count.');
+  if (!e.terminalUserId) fail(422, 'You have no terminal ID yet, so your punches cannot be read. Ask your office head.');
+  const punches = await db.rawPunch.findMany({ where: { terminalUserId: e.terminalUserId, punchTime: { gte: istToUtc(date), lt: istToUtc(addDays(date, 1)) } }, select: { punchTime: true } });
+  const { inSec, outSec } = firstAndLast(punches.map(p => secondsOfDay(p.punchTime)));
+  if (inSec === null) fail(422, 'There is no punch in today. Punch in at the terminal when you arrive.');
+  if (outSec === null) fail(422, 'Punch out at the terminal before you leave for the meeting, then send this.');
+  const inMin = Math.floor(inSec / 60); const outMin = Math.floor(outSec / 60);
+  const outCounted = standardOutMin(rulesOnDate(e.office, date), inMin);
+  if (outMin >= outCounted) fail(422, `You punched out at ${clock(hhmm(outMin))}, which already counts as a full day.`);
+  if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(date), status: 'pending' } })) fail(409, 'You already have a request waiting for today.');
+  if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(date), status: 'approved', kind: 'client_visit' } })) fail(409, 'Your client visit for today is already approved.');
+  const c = await db.correctionRequest.create({
+    data: { employeeId: e.id, date: dbDate(date), kind: 'client_visit', client: input.client, leftAt: hhmm(outMin), claimedIn: null, claimedOut: hhmm(outCounted), reason: input.reason, createdById: actor.userId, createdAt: now() },
+    include: correctionInclude,
+  });
+  await audit(db, actor, { action: 'Client visit requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(date)}. ${input.client}. Left ${clock(hhmm(outMin))}, out counted as ${clock(hhmm(outCounted))}`, new: { date, client: input.client, leftAt: hhmm(outMin), outTime: hhmm(outCounted), reason: input.reason } });
+  for (const to of await approverUserIds(db, e)) {
+    await notify(db, to, { type: 'client_visit_requested', text: `${e.name} left at ${clock(hhmm(outMin))} for a client visit (${input.client})`, link: '/attendance/corrections', emailBody: `Purpose: ${input.reason}` });
+  }
   return c;
 }
 
@@ -104,7 +151,7 @@ export async function correctDirectly(db: Db, actor: Actor, employeeId: string, 
 export async function loadCorrection(db: Db, id: string): Promise<CorrectionFull | null> {
   return db.correctionRequest.findUnique({ where: { id }, include: correctionInclude });
 }
-const what = (c: CorrectionFull) => `correction for ${fmtDate(ymdFromDb(c.date))}`;
+const what = (c: CorrectionFull) => `${c.kind === 'client_visit' ? 'client visit on' : 'correction for'} ${fmtDate(ymdFromDb(c.date))}`;
 
 export async function decideCorrection(db: Db, actor: Actor, c: CorrectionFull, decision: 'approved' | 'rejected', comment: string) {
   const e = c.employee;
@@ -116,7 +163,7 @@ export async function decideCorrection(db: Db, actor: Actor, c: CorrectionFull, 
   // The status is checked again in the update itself, so two people cannot decide the same request.
   const done = await db.correctionRequest.updateMany({ where: { id: c.id, status: 'pending' }, data: { status: decision, decidedById: actor.userId, decidedAt: now(), comment: comment || null } });
   if (done.count !== 1) fail(409, 'This request has already been decided.');
-  await audit(db, actor, { action: `Correction ${decision}`, entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${what(c)}${comment ? `. Reason: ${comment}` : ''}`, old: { status: 'pending' }, new: { status: decision, comment: comment || null } });
+  await audit(db, actor, { action: `${c.kind === 'client_visit' ? 'Client visit' : 'Correction'} ${decision}`, entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${what(c)}${comment ? `. Reason: ${comment}` : ''}`, old: { status: 'pending' }, new: { status: decision, comment: comment || null } });
   await notify(db, e.user?.id, { type: 'request_decided', text: `Your ${what(c)} was ${decision}${comment ? `: ${comment}` : ''}`, link: '/me/attendance' });
   return recomputeDay(db, e.id, date);
 }

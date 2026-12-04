@@ -90,6 +90,8 @@ export const api = {
   /** The office head (or the admin) grants work from home directly. */
   grantWfh: (input: { employeeId: string; from: Ymd; to: Ymd; reason: string }) => http<RequestRow>('POST', '/wfh/grant', input),
   requestCorrection: (input: { date: Ymd; inTime: string | null; outTime: string | null; reason: string }) => http<RequestRow>('POST', '/corrections', input),
+  /** Today only, after punching out: the out time counts as the office's standard out time once the office head approves. */
+  requestClientVisit: (input: { client: string; reason: string }) => http<RequestRow>('POST', '/corrections/client-visit', input),
   decide: (id: string, decision: 'approved' | 'rejected', comment = '') => http<void>('POST', `/requests/${id}/decision`, { decision, comment }, { quiet: true }),
   /** Within 60 seconds, for the person who decided. */
   undoDecision: (id: string) => http<void>('POST', `/requests/${id}/undo`),

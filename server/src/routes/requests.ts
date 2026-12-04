@@ -13,7 +13,7 @@ import {
 } from '../services/leave';
 import type { Actor } from '../services/permissions';
 import {
-  cancelCorrection, correctionInclude, correctionRow, decideCorrection, requestCorrection, reverseCorrection, undoCorrection, userNames,
+  cancelCorrection, correctionInclude, correctionRow, decideCorrection, requestClientVisit, requestCorrection, reverseCorrection, undoCorrection, userNames,
   type CorrectionFull, type RequestRow,
 } from '../services/requests';
 import { cancelApprovedWfh, cancelWfh, decideWfh, grantWfh, requestWfh, reverseWfh, undoWfh, wfhInclude, wfhRow, type WfhFull } from '../services/wfh';
@@ -158,6 +158,16 @@ export function correctionRoutes(): Router {
       reason: z.string().trim().min(1, 'Add a short reason.').max(500),
     }), req.body);
     const c = await prisma.$transaction(tx => requestCorrection(tx, a, body));
+    res.status(201).json(correctionRow(c, a, new Map()));
+  });
+  /** POST /corrections/client-visit  { client, reason }  Punched out for a client meeting and going home from there. Today only. */
+  r.post('/client-visit', requireAuth, async (req, res) => {
+    const a = actorOf(req);
+    const body = parse(z.object({
+      client: z.string().trim().min(1, 'Write the client or the place.').max(120),
+      reason: z.string().trim().min(1, 'Add the purpose of the meeting.').max(500),
+    }), req.body);
+    const c = await prisma.$transaction(tx => requestClientVisit(tx, a, body));
     res.status(201).json(correctionRow(c, a, new Map()));
   });
   return r;

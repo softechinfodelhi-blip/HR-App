@@ -281,7 +281,7 @@ function LeaveLedger({ open, onClose, d }: { open: boolean; onClose: () => void;
             <div className="font-semibold">Adjust the balance</div>
             <div className="grid grid-cols-[auto_1fr] items-end gap-3">
               <Segmented value={f.type} onChange={type => setF({ ...f, type })} options={[{ value: 'CL', label: 'CL' }, { value: 'PL', label: 'PL' }]} />
-              <Field label="Days to add (or a minus to take away)"><input inputMode="decimal" className="input tnum" placeholder="2 or -1.5" value={f.days} onChange={ev => setF({ ...f, days: ev.target.value.replace(/[^0-9.+-]/g, '') })} /></Field>
+              <Field label="Days to add (or a minus to take away)"><input inputMode="decimal" className="input tnum" placeholder="2, -1.5 or 1.25" value={f.days} onChange={ev => setF({ ...f, days: ev.target.value.replace(/[^0-9.+-]/g, '') })} /></Field>
             </div>
             <Field label="Reason" error={act.error} hint="Kept in the audit log and shown to the employee."><input className={cx('input', act.error && 'invalid')} value={f.note} onChange={ev => setF({ ...f, note: ev.target.value })} /></Field>
             <Button variant="primary" type="submit" state={act.state} disabled={!f.days || !Number(f.days)}>Save adjustment</Button>

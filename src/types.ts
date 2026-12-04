@@ -77,6 +77,8 @@ export interface DayView {
   unpaid: number; // 0, 0.5 or 1
   late: boolean; manual: boolean; otherOffice: string | null;
   leaveType?: LeaveType; halfLeave?: boolean; holidayName?: string;
+  /** The out time comes from an approved client visit. */
+  clientVisit?: boolean;
 }
 
 export interface PayrollRow {
@@ -100,6 +102,8 @@ export interface RequestRow {
   /** A correction or work from home a manager entered directly. */
   direct?: boolean;
   inTime?: string | null; outTime?: string | null;
+  /** A correction that is a client visit: the client or place, and the punch out when it was sent. */
+  clientVisit?: boolean; client?: string | null; leftAt?: string | null;
   leaveType?: LeaveType; from?: Ymd; to?: Ymd; halfDay?: HalfDay; half?: boolean; days?: number;
   /** Approved leave or work from home this person may cancel. */
   canCancelApproved?: boolean;
@@ -139,7 +143,7 @@ export interface DayDetail {
   employee: { id: string; name: string; code: string; officeId: string; officeName: string };
   day: DayView;
   punches: { time: string; terminalName: string; officeName: string; other: boolean }[];
-  manual: { inTime: string | null; outTime: string | null; reason: string; byName: string; at: LocalDateTime | null } | null;
+  manual: { inTime: string | null; outTime: string | null; reason: string; byName: string; at: LocalDateTime | null; clientVisit: boolean; client: string | null } | null;
   requests: RequestRow[]; canCorrect: boolean; lockedNote: string | null;
 }
 
