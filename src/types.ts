@@ -58,7 +58,11 @@ export interface SalaryRevision { id: string; employeeId: string; amount: number
 
 export interface Holiday { id: string; date: Ymd; name: string; officeIds: string[]; kind: 'holiday' | 'working' | 'off'; }
 export interface HolidayRow extends Holiday { offices: string; canEdit: boolean; }
-export interface Notification { id: string; userId: string; type?: string; text: string; at: LocalDateTime; read: boolean; link: string; }
+export interface Notification {
+  id: string; userId: string; type?: string; text: string; at: LocalDateTime; read: boolean; link: string;
+  /** The leave request this is about. `canAct`: it is pending and the reader may approve or reject it. */
+  request?: { id: string; status: RequestStatus; canAct: boolean };
+}
 export interface AuditEntry { id: string; at: LocalDateTime; actorId: string | null; actorName: string; officeId: string | null; action: string; detail: string; entity?: string; old?: unknown; new?: unknown; }
 export interface SessionUser {
   /** The employee id for heads and employees. The user id for the admin, who is not an employee. */

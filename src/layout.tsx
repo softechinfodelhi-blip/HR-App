@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
-import { useNotifications, useOffices } from './api/hooks';
+import { useDecide, useNotifications, useOffices } from './api/hooks';
 import { useAuth } from './auth';
 import { fmtDateTime } from './lib/format';
 import { ScopeCtx } from './shared';
-import type { SearchHit } from './types';
-import { Avatar, cx, Icon, Logo, useDismiss } from './ui';
+import type { Notification, SearchHit } from './types';
+import { Avatar, Button, cx, errText, Icon, Logo, useDismiss, useToast } from './ui';
 
 const NAV = [
   { key: '', label: 'Home', to: '/', icon: 'home' },
@@ -182,15 +182,67 @@ function Bell() {
           </div>
           <div className="max-h-96 divide-y divide-mist overflow-y-auto">
             {list.length === 0 && <p className="px-4 py-8 text-center text-slate">Nothing new. You will also get these by email.</p>}
-            {list.map(n => (
-              <button key={n.id} onClick={async () => { close(); nav(n.link); await api.markNotificationsRead(); q.reload(); }} className="flex w-full gap-3 px-4 py-3 text-left hover:bg-ivory">
-                <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-ink')} />
-                <span className="min-w-0 flex-1"><span className={cx('block', !n.read && 'font-medium')}>{n.text}</span><span className="block text-[13px] text-slate">{fmtDateTime(n.at)}</span></span>
-              </button>
-            ))}
+            {list.map(n => <BellItem key={n.id} n={n} onOpen={async () => { close(); nav(n.link); await api.markNotificationsRead(); q.reload(); }} onChanged={q.reload} />)}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * One notification. Tapping the text opens its page. A leave request that is still waiting for
+ * this person can be decided right here: one click approves, Reject asks for the reason first.
+ */
+function BellItem({ n, onOpen, onChanged }: { n: Notification; onOpen: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const decide = useDecide();
+  const [mode, setMode] = useState<'idle' | 'reject' | 'busy' | 'approved' | 'rejected'>('idle');
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  const req = n.request;
+  const status = mode === 'approved' || mode === 'rejected' ? mode : req?.status;
+  async function act(decision: 'approved' | 'rejected') {
+    if (!req) return;
+    if (decision === 'rejected' && !reason.trim()) { setErr('Write a reason. The employee will see it.'); return; }
+    setMode('busy'); setErr('');
+    try {
+      await decide.mutateAsync({ id: req.id, decision, comment: decision === 'rejected' ? reason.trim() : '' });
+      setMode(decision); onChanged();
+      toast.show(`Leave ${decision}`, { undo: async () => { try { await api.undoDecision(req.id); setMode('idle'); setReason(''); } catch (e) { toast.show(errText(e)); } onChanged(); } });
+    } catch (e) { setErr(errText(e)); setMode(decision === 'rejected' ? 'reject' : 'idle'); onChanged(); }
+  }
+  const acting = mode === 'reject' || mode === 'busy' || (mode === 'idle' && !!req?.canAct);
+  return (
+    <div className="hover:bg-ivory">
+      <button onClick={onOpen} className="flex w-full gap-3 px-4 py-3 text-left">
+        <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-ink')} />
+        <span className="min-w-0 flex-1">
+          <span className={cx('block', !n.read && 'font-medium')}>{n.text}</span>
+          <span className="block text-[13px] text-slate">
+            {fmtDateTime(n.at)}
+            {req && !acting && status !== 'pending' && <span className={cx('font-semibold', status === 'approved' ? 'text-present' : status === 'rejected' ? 'text-absent' : '')}> · {status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Cancelled'}</span>}
+          </span>
+        </span>
+      </button>
+      {acting && (mode === 'reject' ? (
+        <form className="anim-fade-up -mt-1 space-y-2 pb-3 pl-9 pr-4" onSubmit={e => { e.preventDefault(); void act('rejected'); }}>
+          <input autoFocus className={cx('input', err && 'invalid anim-shake')} placeholder="Reason for rejecting (required)" value={reason} onChange={e => { setReason(e.target.value); setErr(''); }} />
+          {err && <p className="text-[13px] text-absent">{err}</p>}
+          <div className="flex gap-2">
+            <Button size="sm" variant="danger" type="submit">Reject</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setMode('idle'); setErr(''); }}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="-mt-1 pb-3 pl-9 pr-4">
+          <div className="flex gap-2">
+            <Button size="sm" state={mode === 'busy' ? 'busy' : 'idle'} onClick={() => void act('approved')}>Approve</Button>
+            <Button size="sm" variant="ghost" disabled={mode === 'busy'} onClick={() => { setErr(''); setMode('reject'); }}>Reject</Button>
+          </div>
+          {err && <p className="mt-1.5 text-[13px] text-absent">{err}</p>}
+        </div>
+      ))}
     </div>
   );
 }

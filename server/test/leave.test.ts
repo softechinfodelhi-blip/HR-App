@@ -189,7 +189,7 @@ describe('approval', () => {
     const made = await apply(priya, { from: '2026-11-18', to: '2026-11-19' });
     expect(made.body).toMatchObject({ kind: 'leave', status: 'pending', title: 'CL · 18 to 19 Nov', detail: '2 days', days: 2, leaveType: 'CL', canAct: false });
     // The head is told, in the app and by email.
-    expect((await head.get('/api/notifications')).body).toMatchObject({ unread: 1, items: [{ text: 'Priya Nair asked for CL, 18 to 19 Nov', link: '/leave', read: false }] });
+    expect((await head.get('/api/notifications')).body).toMatchObject({ unread: 1, items: [{ text: 'Priya Nair asked for CL, 18 to 19 Nov', link: '/leave', read: false, request: { id: made.body.id, status: 'pending', canAct: true } }] });
     expect(await prisma.emailOutbox.count({ where: { toEmail: w.head1.email, subject: 'Priya Nair asked for CL, 18 to 19 Nov' } })).toBe(1);
     expect((await head.get('/api/requests/queue')).body).toMatchObject([{ id: made.body.id, canAct: true }]);
     expect((await head.get('/api/attendance/today')).body.counts.waiting).toBe(1);
@@ -209,6 +209,8 @@ describe('approval', () => {
     await priya.post('/api/notifications/read');
     expect((await priya.get('/api/notifications')).body).toMatchObject({ unread: 0, items: [{ read: true }] });
     expect((await head.get('/api/requests/queue')).body).toEqual([]);
+    // The head's notification no longer offers a decision.
+    expect((await head.get('/api/notifications')).body.items[0].request).toEqual({ id: made.body.id, status: 'approved', canAct: false });
   });
 
   it('rejecting needs a comment, writes no ledger row, and the employee sees the reason', async () => {
@@ -373,6 +375,8 @@ describe('escalation', () => {
     expect((await admin2.get('/api/notifications')).body.items.map((n: { text: string }) => n.text).sort()).toEqual([
       "Priya Nair's CL for Wed 25 Nov has waited 2 working days for a decision", "Priya Nair's correction for Thu 12 Nov has waited 2 working days for a decision",
     ]);
+    // The admin can decide the escalated leave from the notification. The correction is decided on its own page.
+    expect((await admin2.get('/api/notifications')).body.items.map((n: { request?: unknown }) => n.request).filter(Boolean)).toEqual([{ id: made.body.id, status: 'pending', canAct: true }]);
     expect(await prisma.auditLog.count({ where: { action: 'Request escalated', actorId: null } })).toBe(2);
     // Still in the head's queue too, at the top. Either can decide.
     const head = await signIn(w.head1.email);

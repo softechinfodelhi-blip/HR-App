@@ -99,7 +99,7 @@ export async function applyLeave(db: Db, actor: Actor, input: LeaveInput & { rea
     include: leaveInclude,
   });
   await audit(db, actor, { action: 'Leave requested', entity: 'leave_request', entityId: l.id, officeId: e.officeId, detail: `${e.name}, ${what(l)}, ${fmtDays(v.days)}`, new: { ...input, days: v.days } });
-  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'leave_requested', text: `${e.name} asked for ${typeName(l.type)}, ${fmtRange(input.from, input.to)}`, link: '/leave' });
+  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'leave_requested', text: `${e.name} asked for ${typeName(l.type)}, ${fmtRange(input.from, input.to)}`, link: '/leave', requestId: l.id });
   return l;
 }
 
@@ -330,7 +330,7 @@ export async function escalateRequests(db: Db): Promise<number> {
     else if (x.kind === 'wfh') await db.wfhRequest.update({ where: { id: x.id }, data: { escalatedAt: now() } });
     else await db.correctionRequest.update({ where: { id: x.id }, data: { escalatedAt: now() } });
     await audit(db, null, { action: 'Request escalated', entity: `${x.kind}_request`, entityId: x.id, officeId: x.e.officeId, detail: `${x.e.name}, ${x.text}: no decision after ${escalateAfterWorkingDays} working days` });
-    for (const a of admins) await notify(db, a, { type: 'request_escalated', text: `${x.e.name}'s ${x.text} has waited ${escalateAfterWorkingDays} working days for a decision`, link: x.link });
+    for (const a of admins) await notify(db, a, { type: 'request_escalated', text: `${x.e.name}'s ${x.text} has waited ${escalateAfterWorkingDays} working days for a decision`, link: x.link, ...(x.kind === 'leave' ? { requestId: x.id } : {}) });
     n++;
   }
   return n;

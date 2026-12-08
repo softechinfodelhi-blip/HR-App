@@ -158,8 +158,8 @@ paths:
     post:
       tags: [People]
       operationId: setEmployeeStatus
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, inactive] } } } } } }
-      responses: { '204': { description: 'Saved' }, '409': { $ref: '#/components/responses/Error' } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, inactive] }, lastWorkingDate: { type: string, format: date, nullable: true, description: 'Saved with the status change. Switching off needs a last working date, sent here or already on the record.' } } } } } }
+      responses: { '204': { description: 'Saved' }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
 
   /attendance/today:
     get:
@@ -652,7 +652,7 @@ components:
         pendingDates: { type: array, items: { type: string, format: date } }
     Notification:
       type: object
-      properties: { id: { type: string }, userId: { type: string }, text: { type: string }, at: { $ref: '#/components/schemas/LocalDateTime' }, read: { type: boolean }, link: { type: string, description: 'App path to open' } }
+      properties: { id: { type: string }, userId: { type: string }, text: { type: string }, at: { $ref: '#/components/schemas/LocalDateTime' }, read: { type: boolean }, link: { type: string, description: 'App path to open' }, request: { type: object, description: 'Only on notifications about a leave request. canAct: it is pending and the reader may decide it with POST /requests/{id}/decision.', properties: { id: { type: string }, status: { type: string, enum: [pending, approved, rejected, cancelled] }, canAct: { type: boolean } } } }
     AuditEntry:
       type: object
       properties: { id: { type: string }, at: { $ref: '#/components/schemas/LocalDateTime' }, actorId: { type: string }, actorName: { type: string }, officeId: { type: string, nullable: true }, action: { type: string }, detail: { type: string } }
