@@ -59,7 +59,8 @@ export const api = {
   updateEmployee: (id: string, patch: Partial<Pick<Employee, 'name' | 'email' | 'phone' | 'designation' | 'joinDate' | 'lastWorkingDate' | 'clQuota' | 'plQuota' | 'terminalUserId'>>) => http<void>('PATCH', `/employees/${id}`, patch),
   setSalary: (id: string, amount: number, effectiveMonth: Month) => http<void>('POST', `/employees/${id}/salary`, { amount, effectiveMonth }),
   resendInvite: (id: string) => http<{ inviteToken: string | null }>('POST', `/employees/${id}/invite`),
-  setEmployeeStatus: (id: string, status: 'active' | 'inactive') => http<void>('POST', `/employees/${id}/status`, { status }),
+  /** Switching off needs the last working date. Sending `lastWorkingDate` saves it with the change (null clears it). */
+  setEmployeeStatus: (id: string, status: 'active' | 'inactive', lastWorkingDate?: Ymd | null) => http<void>('POST', `/employees/${id}/status`, { status, lastWorkingDate }),
   ledger: (id: string) => get<Page<LedgerEntry> & { balances: Balances }>(`/employees/${id}/ledger`, { pageSize: 100 }),
   adjustBalance: (id: string, input: { type: 'CL' | 'PL'; days: number; note: string }) => http<void>('POST', `/employees/${id}/leave-adjustments`, input),
 

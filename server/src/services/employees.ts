@@ -217,15 +217,22 @@ export async function setSalary(db: Db, actor: Actor, e: EmployeeFull, amount: n
     : { type: 'salary_changed', text: `Your salary was updated from ${fmtMonth(effectiveMonth)}`, link: '/me/profile' });
 }
 
-export async function setStatus(db: Db, actor: Actor, e: EmployeeFull, status: 'active' | 'inactive'): Promise<void> {
+/**
+ * Switches sign-in off or on. An account can only be switched off with a last working date:
+ * the one sent with the request, or the one already on the record. Salary is paid up to that date.
+ */
+export async function setStatus(db: Db, actor: Actor, e: EmployeeFull, status: 'active' | 'inactive', lastWorkingDate?: Ymd | null): Promise<void> {
   if (e.status === status) return;
   if (e.status === 'invited') fail(409, `${e.name} has not set a password yet. Send a new invite instead.`);
   if (status === 'inactive' && e.office.headEmployeeId === e.id) fail(409, 'Choose another office head before switching this account off.');
+  const last = lastWorkingDate === undefined ? (e.lastWorkingDate ? ymdFromDb(e.lastWorkingDate) : null) : lastWorkingDate;
+  if (status === 'inactive' && !last) fail(422, 'Enter the last working date before switching this account off.');
+  if (lastWorkingDate !== undefined) await updateEmployee(db, actor, e, { lastWorkingDate });
   await db.employee.update({ where: { id: e.id }, data: { status } });
   if (status === 'inactive' && e.user) await db.session.deleteMany({ where: { userId: e.user.id } });
   await audit(db, actor, {
     action: status === 'inactive' ? 'Account switched off' : 'Account switched on', entity: 'employee', entityId: e.id, officeId: e.officeId,
-    detail: `${e.name} (${e.code})`, old: { status: e.status }, new: { status },
+    detail: `${e.name} (${e.code})${status === 'inactive' && last ? `, last working date ${fmtDate(last)}` : ''}`, old: { status: e.status }, new: { status },
   });
 }
 
