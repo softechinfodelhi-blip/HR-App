@@ -46,8 +46,11 @@ export interface DayInput {
   homeOfficeId: string;
   /** Raw punches of the date: seconds after midnight, and the office of the terminal. Any order. */
   punches: { sec: number; officeId: string }[];
-  /** The approved correction for the date, if any. It supplies the in time, the out time, or both. Minutes after midnight. */
-  correction?: { id: string; inMin: number | null; outMin: number | null } | null;
+  /**
+   * The approved correction for the date, if any. It supplies the in time, the out time, or both. Minutes after midnight.
+   * A client visit supplies the office's standard out time; a later punch out still counts.
+   */
+  correction?: { id: string; inMin: number | null; outMin: number | null; clientVisit?: boolean } | null;
   /** The approved leave covering the date, if any. */
   leave?: { type: LeaveType; half: HalfDay } | null;
   /** True when approved work from home covers the date. */
@@ -77,6 +80,8 @@ export interface DayResult {
   leaveType?: LeaveType;
   halfLeave?: boolean;
   holidayName?: string;
+  /** The out time comes from an approved client visit. */
+  clientVisit?: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -127,7 +132,8 @@ export function classifyDay(a: DayInput): DayResult {
   if (a.correction) {
     base.manual = true; base.correctionId = a.correction.id;
     if (a.correction.inMin !== null) { inMin = a.correction.inMin; lateSec = inMin * 60; }
-    if (a.correction.outMin !== null) outMin = a.correction.outMin;
+    if (a.correction.outMin !== null) outMin = a.correction.clientVisit && outMin !== null ? Math.max(outMin, a.correction.outMin) : a.correction.outMin;
+    if (a.correction.clientVisit) base.clientVisit = true;
   }
   base.inTime = inMin === null ? null : hhmm(inMin);
   base.outTime = outMin === null ? null : hhmm(outMin);
@@ -165,7 +171,7 @@ export function classifyDay(a: DayInput): DayResult {
     if (half) return open('leave', `Half day leave (${leaveName(half.type)})`, { late: false });
     if (inMin === null) return open('not_in', STATUS_LABEL.not_in, { late: a.nowSec > onTimeUntil });
     if (outMin === null) return open('working', `In since ${clock(inMin)}`);
-    if (!base.late && fullDay()) return open('present', STATUS_LABEL.present);
+    if (!base.late && fullDay()) return open('present', base.clientVisit ? 'Present (client visit)' : STATUS_LABEL.present);
     return open('working', `Last punch ${clock(outMin)}`);
   }
 
@@ -176,7 +182,7 @@ export function classifyDay(a: DayInput): DayResult {
   else if (base.workedMin < a.rules.halfDayMin) { engine = 'ABSENT'; paid = 0; label = `Absent (under ${hoursText(a.rules.halfDayMin)} h)`; } // 4.
   else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after the start plus grace (fixed only)
   else if (!fullDay()) { engine = 'HALF_DAY_SHORT'; paid = 0.5; if (!flexible) label = 'Half day (left early)'; } // 6. short of the hours (and, fixed, out before the end)
-  else { engine = 'PRESENT'; paid = 1; }                                                                          // 7.
+  else { engine = 'PRESENT'; paid = 1; if (base.clientVisit) label = 'Present (client visit)'; }                // 7.
 
   if (!half || engine === 'MISSING_PUNCH' || engine === 'PRESENT') return done(engine, paid, { ...halfExtra, ...(label ? { label } : {}) });
 

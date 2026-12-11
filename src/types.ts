@@ -58,7 +58,11 @@ export interface SalaryRevision { id: string; employeeId: string; amount: number
 
 export interface Holiday { id: string; date: Ymd; name: string; officeIds: string[]; kind: 'holiday' | 'working' | 'off'; }
 export interface HolidayRow extends Holiday { offices: string; canEdit: boolean; }
-export interface Notification { id: string; userId: string; type?: string; text: string; at: LocalDateTime; read: boolean; link: string; }
+export interface Notification {
+  id: string; userId: string; type?: string; text: string; at: LocalDateTime; read: boolean; link: string;
+  /** The leave request this is about. `canAct`: it is pending and the reader may approve or reject it. */
+  request?: { id: string; status: RequestStatus; canAct: boolean };
+}
 export interface AuditEntry { id: string; at: LocalDateTime; actorId: string | null; actorName: string; officeId: string | null; action: string; detail: string; entity?: string; old?: unknown; new?: unknown; }
 export interface SessionUser {
   /** The employee id for heads and employees. The user id for the admin, who is not an employee. */
@@ -77,6 +81,8 @@ export interface DayView {
   unpaid: number; // 0, 0.5 or 1
   late: boolean; manual: boolean; otherOffice: string | null;
   leaveType?: LeaveType; halfLeave?: boolean; holidayName?: string;
+  /** The out time comes from an approved client visit. */
+  clientVisit?: boolean;
 }
 
 export interface PayrollRow {
@@ -100,6 +106,8 @@ export interface RequestRow {
   /** A correction or work from home a manager entered directly. */
   direct?: boolean;
   inTime?: string | null; outTime?: string | null;
+  /** A correction that is a client visit: the client or place, and the punch out when it was sent. */
+  clientVisit?: boolean; client?: string | null; leftAt?: string | null;
   leaveType?: LeaveType; from?: Ymd; to?: Ymd; halfDay?: HalfDay; half?: boolean; days?: number;
   /** Approved leave or work from home this person may cancel. */
   canCancelApproved?: boolean;
@@ -139,7 +147,7 @@ export interface DayDetail {
   employee: { id: string; name: string; code: string; officeId: string; officeName: string };
   day: DayView;
   punches: { time: string; terminalName: string; officeName: string; other: boolean }[];
-  manual: { inTime: string | null; outTime: string | null; reason: string; byName: string; at: LocalDateTime | null } | null;
+  manual: { inTime: string | null; outTime: string | null; reason: string; byName: string; at: LocalDateTime | null; clientVisit: boolean; client: string | null } | null;
   requests: RequestRow[]; canCorrect: boolean; lockedNote: string | null;
 }
 

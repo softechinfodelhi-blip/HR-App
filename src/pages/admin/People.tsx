@@ -164,10 +164,18 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
   const [token, setToken] = useState(d.inviteToken);
   const [adjusting, setAdjusting] = useState(false);
   const resend = useAction(async () => { const r = await api.resendInvite(e.id); setToken(r.inviteToken); toast.show('A new invite link was sent.'); });
+  // Switching off asks for the last working date first. Switching on is one click.
+  const [leaving, setLeaving] = useState(false);
+  const [lastDay, setLastDay] = useState('');
   const toggle = useAction(async () => {
     const next = e.status === 'inactive' ? 'active' : 'inactive';
-    await api.setEmployeeStatus(e.id, next); await reload();
-    toast.show(next === 'inactive' ? `${e.name} can no longer sign in.` : `${e.name} can sign in again.`, { undo: async () => { await api.setEmployeeStatus(e.id, next === 'inactive' ? 'active' : 'inactive'); reload(); } });
+    if (next === 'inactive' && !lastDay) throw new Error('Enter the last working date.');
+    const before = e.lastWorkingDate;
+    await api.setEmployeeStatus(e.id, next, next === 'inactive' ? lastDay : undefined); setLeaving(false); await reload();
+    toast.show(next === 'inactive' ? `${e.name} can no longer sign in. Last working date: ${fmtDate(lastDay)}.` : `${e.name} can sign in again.`, {
+      // Undo of switching off also puts the last working date back as it was.
+      undo: async () => { try { await api.setEmployeeStatus(e.id, next === 'inactive' ? 'active' : 'inactive', next === 'inactive' ? before : undefined); } catch (x) { toast.show(errText(x)); } reload(); },
+    });
   });
   const own = user!.id === e.id;
   return (
@@ -252,7 +260,18 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
           <SectionTitle>Account</SectionTitle>
           <Card className="flex flex-wrap items-center gap-4 p-4">
             <p className="min-w-0 flex-1 basis-64 text-slate">{e.status === 'inactive' ? 'This account is switched off. Past attendance and payslips are kept.' : 'When someone leaves, switch the account off. Past attendance and payslips are kept.'}</p>
-            <Button variant={e.status === 'inactive' ? 'secondary' : 'danger'} state={toggle.state} onClick={() => toggle.run()}>{e.status === 'inactive' ? 'Switch account on' : 'Switch account off'}</Button>
+            {!leaving && <Button variant={e.status === 'inactive' ? 'secondary' : 'danger'} state={toggle.state} onClick={() => { if (e.status === 'inactive') void toggle.run(); else { toggle.setError(''); setLastDay(e.lastWorkingDate ?? today()); setLeaving(true); } }}>{e.status === 'inactive' ? 'Switch account on' : 'Switch account off'}</Button>}
+            {leaving && (
+              <form className="anim-fade-up flex basis-full flex-wrap items-end gap-3" onSubmit={ev => { ev.preventDefault(); void toggle.run(); }}>
+                <Field label="Last working date" hint="Salary is paid up to this date." className="min-w-0 flex-1 basis-56">
+                  <input type="date" required autoFocus className="input" min={e.joinDate} value={lastDay} onChange={ev => { setLastDay(ev.target.value); toggle.setError(''); }} />
+                </Field>
+                <div className="flex gap-2 pb-6">
+                  <Button variant="danger" type="submit" state={toggle.state} disabled={!lastDay}>Switch account off</Button>
+                  <Button variant="ghost" onClick={() => { setLeaving(false); toggle.setError(''); }}>Cancel</Button>
+                </div>
+              </form>
+            )}
             {toggle.error && <p className="basis-full text-absent">{toggle.error}</p>}
           </Card>
         </section>
@@ -281,7 +300,7 @@ function LeaveLedger({ open, onClose, d }: { open: boolean; onClose: () => void;
             <div className="font-semibold">Adjust the balance</div>
             <div className="grid grid-cols-[auto_1fr] items-end gap-3">
               <Segmented value={f.type} onChange={type => setF({ ...f, type })} options={[{ value: 'CL', label: 'CL' }, { value: 'PL', label: 'PL' }]} />
-              <Field label="Days to add (or a minus to take away)"><input inputMode="decimal" className="input tnum" placeholder="2 or -1.5" value={f.days} onChange={ev => setF({ ...f, days: ev.target.value.replace(/[^0-9.+-]/g, '') })} /></Field>
+              <Field label="Days to add (or a minus to take away)"><input inputMode="decimal" className="input tnum" placeholder="2, -1.5 or 1.25" value={f.days} onChange={ev => setF({ ...f, days: ev.target.value.replace(/[^0-9.+-]/g, '') })} /></Field>
             </div>
             <Field label="Reason" error={act.error} hint="Kept in the audit log and shown to the employee."><input className={cx('input', act.error && 'invalid')} value={f.note} onChange={ev => setF({ ...f, note: ev.target.value })} /></Field>
             <Button variant="primary" type="submit" state={act.state} disabled={!f.days || !Number(f.days)}>Save adjustment</Button>

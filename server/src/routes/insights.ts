@@ -219,7 +219,7 @@ export function insightRoutes(): Router {
       employee: employeeRow(e, a), today: toView(todayDay, names), time: hhmmOf(now()),
       dayKindLabel: kind.kind === 'working' ? '' : kind.kind === 'holiday' ? kind.name ?? 'Holiday' : kind.name ?? 'Weekly off',
       // Missing punches the employee can still do something about.
-      missing: days.filter(d => d.status === 'missing' && !pendingFix.has(d.date) && !locked[monthOf(d.date)]).map(d => toView(d, names)),
+      missing: days.filter(d => d.status === 'missing' && d.date < date && !pendingFix.has(d.date) && !locked[monthOf(d.date)]).map(d => toView(d, names)),
       streak: game.streak, badges: game.badges, balances, pending: requests.filter(x => !x.direct),
       nextHoliday: next ? { date: next[0], name: next[1] } : null,
       latestPayslip: slip ? { employeeId: e.id, name: slip.employeeName, code: slip.employeeCode, month: slip.run.month, net: Number(slip.netSalary), salary: Number(slip.monthlySalary), unpaidDays: Number(slip.unpaidDays) } : null,

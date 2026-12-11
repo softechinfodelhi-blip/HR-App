@@ -1,7 +1,7 @@
 // Leave: ledger, credit, year end, requests, approval, escalation and notifications.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db';
-import { dbDate, setNow } from '../src/lib/time';
+import { dbDate, fmtDays, setNow } from '../src/lib/time';
 import { leaveBookkeeping } from '../src/jobs';
 import { closeLeaveYear, creditFromMonth, creditLeave, escalateRequests, ledgerSums, monthlyShare } from '../src/services/leave';
 import { makeEmployee, resetDb, signIn, world, type Agent } from './helpers';
@@ -38,6 +38,11 @@ describe('monthly credit', () => {
   it('credits quota / 12, and the twelve shares add up to the quota', () => {
     expect(monthlyShare(12, 1)).toBe(1);
     expect(monthlyShare(18, 7)).toBe(1.5);
+    // 15 a year is 1.25 every month, not rounded to a half or whole day.
+    for (let n = 1; n <= 12; n++) expect(monthlyShare(15, n)).toBe(1.25);
+    expect(fmtDays(1.25)).toBe('1.25 days');
+    expect(fmtDays(3.75)).toBe('3.75 days');
+    expect(fmtDays(0.25)).toBe('0.25 day');
     for (const quota of [12, 18, 10, 7, 15.5, 0]) {
       const total = Array.from({ length: 12 }, (_, i) => monthlyShare(quota, i + 1)).reduce((a, b) => a + b, 0);
       expect(Math.round(total * 100) / 100).toBe(quota);
@@ -184,7 +189,7 @@ describe('approval', () => {
     const made = await apply(priya, { from: '2026-11-18', to: '2026-11-19' });
     expect(made.body).toMatchObject({ kind: 'leave', status: 'pending', title: 'CL · 18 to 19 Nov', detail: '2 days', days: 2, leaveType: 'CL', canAct: false });
     // The head is told, in the app and by email.
-    expect((await head.get('/api/notifications')).body).toMatchObject({ unread: 1, items: [{ text: 'Priya Nair asked for CL, 18 to 19 Nov', link: '/leave', read: false }] });
+    expect((await head.get('/api/notifications')).body).toMatchObject({ unread: 1, items: [{ text: 'Priya Nair asked for CL, 18 to 19 Nov', link: '/leave', read: false, request: { id: made.body.id, status: 'pending', canAct: true } }] });
     expect(await prisma.emailOutbox.count({ where: { toEmail: w.head1.email, subject: 'Priya Nair asked for CL, 18 to 19 Nov' } })).toBe(1);
     expect((await head.get('/api/requests/queue')).body).toMatchObject([{ id: made.body.id, canAct: true }]);
     expect((await head.get('/api/attendance/today')).body.counts.waiting).toBe(1);
@@ -204,6 +209,8 @@ describe('approval', () => {
     await priya.post('/api/notifications/read');
     expect((await priya.get('/api/notifications')).body).toMatchObject({ unread: 0, items: [{ read: true }] });
     expect((await head.get('/api/requests/queue')).body).toEqual([]);
+    // The head's notification no longer offers a decision.
+    expect((await head.get('/api/notifications')).body.items[0].request).toEqual({ id: made.body.id, status: 'approved', canAct: false });
   });
 
   it('rejecting needs a comment, writes no ledger row, and the employee sees the reason', async () => {
@@ -368,6 +375,8 @@ describe('escalation', () => {
     expect((await admin2.get('/api/notifications')).body.items.map((n: { text: string }) => n.text).sort()).toEqual([
       "Priya Nair's CL for Wed 25 Nov has waited 2 working days for a decision", "Priya Nair's correction for Thu 12 Nov has waited 2 working days for a decision",
     ]);
+    // The admin can decide the escalated leave from the notification. The correction is decided on its own page.
+    expect((await admin2.get('/api/notifications')).body.items.map((n: { request?: unknown }) => n.request).filter(Boolean)).toEqual([{ id: made.body.id, status: 'pending', canAct: true }]);
     expect(await prisma.auditLog.count({ where: { action: 'Request escalated', actorId: null } })).toBe(2);
     // Still in the head's queue too, at the top. Either can decide.
     const head = await signIn(w.head1.email);
@@ -392,6 +401,17 @@ describe('escalation', () => {
 });
 
 describe('ledger, adjustments and the leave calendar', () => {
+  it('a 15-day quota credits 1.25 a month, and an adjustment can be in quarter days', async () => {
+    await prisma.leaveQuota.upsert({ where: { employeeId_year: { employeeId: w.priya.id, year: 2026 } }, update: { clPerYear: 15, plPerYear: 15 }, create: { employeeId: w.priya.id, year: 2026, clPerYear: 15, plPerYear: 15 } });
+    await creditLeave(prisma, '2026-03');
+    expect(await ledgerSums(prisma, w.priya.id)).toMatchObject({ CL: 3.75, PL: 3.75 });
+    const head = await signIn(w.head1.email);
+    const adjust = (days: number) => head.post(`/api/employees/${w.priya.id}/leave-adjustments`).send({ type: 'CL', days, note: 'Quarter day' });
+    expect((await adjust(0.3)).status).toBe(422); // quarter days at the finest
+    expect((await adjust(0.25)).status).toBe(204);
+    expect(await ledgerSums(prisma, w.priya.id)).toMatchObject({ CL: 4 });
+  });
+
   it('shows every entry behind a balance, and an adjustment is audited', async () => {
     await creditLeave(prisma, '2026-02');
     const head = await signIn(w.head1.email);

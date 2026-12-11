@@ -111,7 +111,7 @@ export function employeeRoutes(): Router {
     const a = actorOf(req);
     const body = parse(z.object({
       type: z.enum(['CL', 'PL']),
-      days: z.coerce.number().min(-366).max(366).multipleOf(0.5, 'Use whole or half days.').refine(n => n !== 0, 'Enter the number of days to add or take away.'),
+      days: z.coerce.number().min(-366).max(366).multipleOf(0.25, 'Use whole, half or quarter days, such as 1.25.').refine(n => n !== 0, 'Enter the number of days to add or take away.'),
       note: z.string().trim().min(1, 'Write why the balance is being changed.').max(300),
     }), req.body);
     await prisma.$transaction(async tx => {
@@ -186,14 +186,14 @@ export function employeeRoutes(): Router {
     res.json({ inviteToken: devToken(token) });
   });
 
-  /** POST /employees/:id/status */
+  /** POST /employees/:id/status  { status, lastWorkingDate? }  Switching off needs a last working date, sent here or already on the record. */
   r.post('/:id/status', requireManager, async (req, res) => {
     const a = actorOf(req);
-    const { status } = parse(z.object({ status: z.enum(['active', 'inactive']) }), req.body);
+    const { status, lastWorkingDate } = parse(z.object({ status: z.enum(['active', 'inactive']), lastWorkingDate: zYmd.nullable().optional() }), req.body);
     await prisma.$transaction(async tx => {
       const e = await loadEmployee(tx, parse(zUuid, req.params.id));
       assertCanManage(a, e);
-      await setStatus(tx, a, e, status);
+      await setStatus(tx, a, e, status, lastWorkingDate);
     });
     res.status(204).end();
   });

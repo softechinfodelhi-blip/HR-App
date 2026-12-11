@@ -91,8 +91,7 @@ function DayCard({ h }: { h: MyHomeData }) {
     return d.late
       ? wrap(<><div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-absent"><Icon name="alert" size={15} />Past {start}</div>
           <div className="mt-1 font-serif text-2xl font-semibold">No punch in yet</div>
-          <p className="mt-1 text-slate">A punch in after {start} counts as a half day. Punch at the terminal when you arrive. If you are in and the terminal missed you, ask for a correction.</p>
-          <Link to={`/me/correction/${d.date}`} className="btn btn-secondary btn-sm mt-3">Ask for a correction</Link></>, 'border-absent/50')
+          <p className="mt-1 text-slate">A punch in after {start} counts as a half day. Punch at the terminal when you arrive. If you are in and the terminal missed you, ask for a correction tomorrow.</p></>, 'border-absent/50')
       : wrap(<div className="flex items-center gap-5">
           <Ring value={1 - Math.min(1, left / 60)} size={92}><span className="font-serif text-xl font-semibold tnum">{left}</span><span className="text-[11px] text-slate">min left</span></Ring>
           <div><div className="text-[13px] font-semibold uppercase tracking-wide text-slate">Today</div><div className="mt-1 font-serif text-2xl font-semibold">Punch in by {start}</div><p className="mt-1 text-slate">Use the terminal at the entrance. Your day starts counting from the first punch.</p></div>
@@ -109,19 +108,24 @@ function DayCard({ h }: { h: MyHomeData }) {
   const fullAt = fromMin(fullAtMin);
   const target = Math.max(1, fullAtMin - inMin);
   const done = shown >= target;
+  // Leaving for a client meeting and going home from there: punch out, then send a note.
+  const visitWaiting = h.pending.some(r => r.kind === 'correction' && r.clientVisit && r.dates.includes(d.date));
   return wrap(
     <div className="flex items-center gap-5">
       <Ring value={shown / target} size={104} color={done ? 'var(--color-present)' : 'var(--color-brass)'}>
         <span className="font-serif text-xl font-semibold leading-none tnum">{Math.floor(shown / 60)}<span className="text-sm">h</span> {String(shown % 60).padStart(2, '0')}</span><span className="mt-0.5 text-[11px] text-slate">of {target === RULES.fullDayMin ? `${fmtNum(tm.fullDayHours)} h` : fmtDuration(target)}</span>
       </Ring>
       <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">{dayChip(d)}{d.late && <Tag tone="absent">Half day (late)</Tag>}{d.manual && <Tag tone="brass">Manual</Tag>}</div>
+        <div className="flex flex-wrap items-center gap-2">{dayChip(d)}{d.late && <Tag tone="absent">Half day (late)</Tag>}{d.clientVisit ? <Tag tone="brass">Client visit</Tag> : d.manual && <Tag tone="brass">Manual</Tag>}</div>
         <div className="mt-2 font-serif text-2xl font-semibold">{done && !d.late ? 'Full day done' : `In at ${fmtTime(d.inTime)}`}</div>
         <p className="mt-1 text-slate">
           {d.late ? `You punched in after ${start}, so today counts as a half day.`
             : done ? `${fmtDuration(shown)} between your first and last punch.`
             : `Full day at ${fmtTime(fullAt)}. Remember to punch out when you leave.`}
         </p>
+        {d.clientVisit ? <p className="mt-2 text-[13px] text-slate">Client visit approved. Your out time counts as {fmtTime(d.outTime)}.</p>
+          : visitWaiting ? <p className="mt-2 text-[13px] text-slate">Your client visit note is waiting for approval.</p>
+          : !done && <Link to="/me/client-visit" className="btn btn-ghost btn-sm mt-3">Leaving for a client meeting?</Link>}
       </div>
     </div>,
   );

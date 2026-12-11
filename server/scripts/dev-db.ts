@@ -42,7 +42,7 @@ function ensureEnvFile() {
     'APP_URL="http://localhost:5173"',
     '# Leave RESEND_API_KEY empty in development: emails are printed in the server window instead.',
     'RESEND_API_KEY=',
-    'RESEND_FROM="SBM HR <no-reply@localhost>"',
+    'RESEND_FROM="Conversant <no-reply@localhost>"',
     'SEED_ADMIN_EMAIL="admin@sbm.example"',
     `SEED_ADMIN_PASSWORD="${randomBytes(9).toString('base64url')}"`,
     '',

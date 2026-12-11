@@ -18,7 +18,7 @@ const schema = z.object({
   RESEND_API_KEY: optional,
   // Sender, on a domain verified in Resend. MAIL_FROM is the older name and still read.
   RESEND_FROM: optional,
-  MAIL_FROM: z.string().default('SBM HR <no-reply@localhost>'),
+  MAIL_FROM: z.string().default('Conversant <no-reply@localhost>'),
   SEED_ADMIN_EMAIL: optional,
   SEED_ADMIN_PASSWORD: optional,
   SEED_ADMIN_EMAIL_2: optional,

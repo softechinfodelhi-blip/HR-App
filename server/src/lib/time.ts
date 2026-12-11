@@ -71,6 +71,6 @@ export function fmtRange(a: Ymd, b: Ymd): string {
   const ma = Number(a.slice(5, 7)), mb = Number(b.slice(5, 7));
   return ma === mb ? `${Number(a.slice(8))} to ${Number(b.slice(8))} ${MON[mb - 1]}` : `${fmtDay(a)} to ${fmtDay(b)}`;
 }
-/** '1 day', '0.5 day', '2.5 days' */
-export function fmtDays(n: number): string { return `${Number.isInteger(n) ? n : n.toFixed(1)} ${n === 1 || n === 0.5 ? 'day' : 'days'}`; }
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** '1 day', '0.5 day', '1.25 days': up to two decimals, so a monthly credit of 1.25 is not shown as 1.3. */
+export function fmtDays(n: number): string { return `${round2(n)} ${n > 0 && n <= 1 ? 'day' : 'days'}`; }

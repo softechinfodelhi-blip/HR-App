@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
-import { useNotifications, useOffices } from './api/hooks';
+import { useDecide, useNotifications, useOffices } from './api/hooks';
 import { useAuth } from './auth';
 import { fmtDateTime } from './lib/format';
 import { ScopeCtx } from './shared';
-import type { SearchHit } from './types';
-import { Avatar, cx, Icon, Logo, useDismiss } from './ui';
+import type { Notification, SearchHit } from './types';
+import { Avatar, Button, cx, errText, Icon, Logo, PoweredBy, useDismiss, useToast } from './ui';
 
 const NAV = [
   { key: '', label: 'Home', to: '/', icon: 'home' },
@@ -53,9 +53,8 @@ export function AdminLayout() {
         {/* Sidebar: five categories only */}
         <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-ink text-white lg:flex">
           <div className="px-6 pb-6 pt-6">
-            <Link to="/" aria-label="SBM Management home" className="mb-3 inline-block"><Logo height={64} /></Link>
-            <div className="font-serif text-xl font-semibold leading-tight">SBM Management</div>
-            <div className="mt-0.5 truncate text-[13px] text-white/60">{u.role === 'admin' ? 'Admin' : `${u.officeName} · Office head`}</div>
+            <Link to="/" aria-label="Conversant home" className="flex items-center gap-3"><Logo tile height={26} /><Logo variant="wordWhite" height={13} /></Link>
+            <div className="mt-3 truncate text-[13px] text-white/60">{u.role === 'admin' ? 'Admin' : `${u.officeName} · Office head`}</div>
           </div>
           <nav className="flex-1 space-y-1 px-3">
             {NAV.map(n => {
@@ -69,12 +68,12 @@ export function AdminLayout() {
               );
             })}
           </nav>
-          <div className="px-6 py-5 text-[12px] text-white/50">Internal use only</div>
+          <PoweredBy className="px-6 py-5 text-white/50" />
         </aside>
 
         <header className="no-print sticky top-0 z-20 border-b border-mist bg-ivory/95 backdrop-blur">
           <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 lg:px-8">
-            <Link to="/" className="lg:hidden" aria-label="SBM Management home"><Logo height={40} /></Link>
+            <Link to="/" className="lg:hidden" aria-label="Conversant home"><Logo height={24} /></Link>
             <button onClick={() => setSearching(true)} className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate bg-white px-3 text-left text-slate transition-colors hover:border-ink sm:max-w-sm">
               <Icon name="search" size={16} /><span className="flex-1 truncate">Search people, dates and screens</span><kbd className="hidden rounded border border-mist px-1.5 text-[11px] sm:block">Ctrl K</kbd>
             </button>
@@ -102,7 +101,7 @@ export function AdminLayout() {
           )}
         </header>
 
-        <main className="mx-auto max-w-[1200px] px-4 pb-28 pt-6 lg:px-8 lg:pb-12"><div key={loc.pathname} className="anim-fade-up"><Outlet /></div></main>
+        <main className="mx-auto max-w-[1200px] px-4 pb-28 pt-6 lg:px-8 lg:pb-12"><div key={loc.pathname} className="anim-fade-up"><Outlet /></div><PoweredBy className="no-print mt-10 text-center text-slate lg:hidden" /></main>
 
         <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-mist bg-white lg:hidden">
           {NAV.map(n => {
@@ -182,15 +181,67 @@ function Bell() {
           </div>
           <div className="max-h-96 divide-y divide-mist overflow-y-auto">
             {list.length === 0 && <p className="px-4 py-8 text-center text-slate">Nothing new. You will also get these by email.</p>}
-            {list.map(n => (
-              <button key={n.id} onClick={async () => { close(); nav(n.link); await api.markNotificationsRead(); q.reload(); }} className="flex w-full gap-3 px-4 py-3 text-left hover:bg-ivory">
-                <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-ink')} />
-                <span className="min-w-0 flex-1"><span className={cx('block', !n.read && 'font-medium')}>{n.text}</span><span className="block text-[13px] text-slate">{fmtDateTime(n.at)}</span></span>
-              </button>
-            ))}
+            {list.map(n => <BellItem key={n.id} n={n} onOpen={async () => { close(); nav(n.link); await api.markNotificationsRead(); q.reload(); }} onChanged={q.reload} />)}
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * One notification. Tapping the text opens its page. A leave request that is still waiting for
+ * this person can be decided right here: one click approves, Reject asks for the reason first.
+ */
+function BellItem({ n, onOpen, onChanged }: { n: Notification; onOpen: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const decide = useDecide();
+  const [mode, setMode] = useState<'idle' | 'reject' | 'busy' | 'approved' | 'rejected'>('idle');
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  const req = n.request;
+  const status = mode === 'approved' || mode === 'rejected' ? mode : req?.status;
+  async function act(decision: 'approved' | 'rejected') {
+    if (!req) return;
+    if (decision === 'rejected' && !reason.trim()) { setErr('Write a reason. The employee will see it.'); return; }
+    setMode('busy'); setErr('');
+    try {
+      await decide.mutateAsync({ id: req.id, decision, comment: decision === 'rejected' ? reason.trim() : '' });
+      setMode(decision); onChanged();
+      toast.show(`Leave ${decision}`, { undo: async () => { try { await api.undoDecision(req.id); setMode('idle'); setReason(''); } catch (e) { toast.show(errText(e)); } onChanged(); } });
+    } catch (e) { setErr(errText(e)); setMode(decision === 'rejected' ? 'reject' : 'idle'); onChanged(); }
+  }
+  const acting = mode === 'reject' || mode === 'busy' || (mode === 'idle' && !!req?.canAct);
+  return (
+    <div className="hover:bg-ivory">
+      <button onClick={onOpen} className="flex w-full gap-3 px-4 py-3 text-left">
+        <span className={cx('mt-1.5 h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-ink')} />
+        <span className="min-w-0 flex-1">
+          <span className={cx('block', !n.read && 'font-medium')}>{n.text}</span>
+          <span className="block text-[13px] text-slate">
+            {fmtDateTime(n.at)}
+            {req && !acting && status !== 'pending' && <span className={cx('font-semibold', status === 'approved' ? 'text-present' : status === 'rejected' ? 'text-absent' : '')}> · {status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : 'Cancelled'}</span>}
+          </span>
+        </span>
+      </button>
+      {acting && (mode === 'reject' ? (
+        <form className="anim-fade-up -mt-1 space-y-2 pb-3 pl-9 pr-4" onSubmit={e => { e.preventDefault(); void act('rejected'); }}>
+          <input autoFocus className={cx('input', err && 'invalid anim-shake')} placeholder="Reason for rejecting (required)" value={reason} onChange={e => { setReason(e.target.value); setErr(''); }} />
+          {err && <p className="text-[13px] text-absent">{err}</p>}
+          <div className="flex gap-2">
+            <Button size="sm" variant="danger" type="submit">Reject</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setMode('idle'); setErr(''); }}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="-mt-1 pb-3 pl-9 pr-4">
+          <div className="flex gap-2">
+            <Button size="sm" state={mode === 'busy' ? 'busy' : 'idle'} onClick={() => void act('approved')}>Approve</Button>
+            <Button size="sm" variant="ghost" disabled={mode === 'busy'} onClick={() => { setErr(''); setMode('reject'); }}>Reject</Button>
+          </div>
+          {err && <p className="mt-1.5 text-[13px] text-absent">{err}</p>}
+        </div>
+      ))}
     </div>
   );
 }
@@ -240,12 +291,12 @@ export function EmployeeLayout() {
     <div className="min-h-full">
       <header className="no-print sticky top-0 z-20 border-b border-mist bg-ivory/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-xl items-center gap-2 px-4">
-          <Link to="/me" className="flex min-w-0 flex-1 items-center gap-2 font-serif text-lg font-semibold"><Logo height={36} /><span className="truncate">SBM Management</span></Link>
+          <Link to="/me" aria-label="Conversant home" className="flex min-w-0 flex-1 items-center gap-2.5"><Logo height={22} /><Logo variant="word" height={12} /></Link>
           <Bell />
           <ProfileMenu employee />
         </div>
       </header>
-      <main className="mx-auto max-w-xl px-4 pb-28 pt-5"><div key={loc.pathname} className="anim-fade-up"><Outlet /></div></main>
+      <main className="mx-auto max-w-xl px-4 pb-28 pt-5"><div key={loc.pathname} className="anim-fade-up"><Outlet /></div><PoweredBy className="no-print mt-10 text-center text-slate" /></main>
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-mist bg-white">
         <div className="relative mx-auto grid h-16 max-w-xl grid-cols-4">
           <span className={cx('absolute top-0 h-0.5 w-1/4 transition-transform duration-200 ease-enter', !onTab && 'opacity-0')} style={{ transform: `translateX(${index * 100}%)` }}>

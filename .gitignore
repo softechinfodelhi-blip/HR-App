@@ -6,3 +6,6 @@ dist
 e2e/screenshots
 server/dist
 .env.local-backup
+docs/product-screenshots
+docs/Hr-app
+/conversant-logo.png

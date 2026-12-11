@@ -143,7 +143,12 @@ describe('managing people', () => {
     const w = await world();
     const head = await signIn(w.head1.email);
     const priya = await signIn(w.priya.email);
-    expect((await head.post(`/api/employees/${w.priya.id}/status`).send({ status: 'inactive' })).status).toBe(204);
+    // Switching off asks for the last working date. Nothing changes without one.
+    expect((await head.post(`/api/employees/${w.priya.id}/status`).send({ status: 'inactive' })).status).toBe(422);
+    expect((await priya.get('/api/auth/me')).status).toBe(200);
+    expect((await head.post(`/api/employees/${w.priya.id}/status`).send({ status: 'inactive', lastWorkingDate: '2026-11-20' })).status).toBe(204);
+    expect((await head.get(`/api/employees/${w.priya.id}`)).body.employee).toMatchObject({ status: 'inactive', lastWorkingDate: '2026-11-20' });
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { action: 'Account switched off' } })).detail).toContain('last working date Fri 20 Nov');
     expect((await priya.get('/api/auth/me')).status).toBe(401);
     expect((await head.post(`/api/employees/${w.priya.id}/status`).send({ status: 'active' })).status).toBe(204);
     expect((await head.delete(`/api/employees/${w.priya.id}`)).status).toBe(409);
