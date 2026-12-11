@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "SBM Management",
-  "short_name": "SBM",
-  "description": "Attendance, leave and payroll for SBM Management.",
+  "name": "Conversant",
+  "short_name": "Conversant",
+  "description": "Attendance, leave and payroll. Powered by Softech Infocom Private Limited.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -16,8 +16,7 @@
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/brand/sbm-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     { "name": "My attendance", "url": "/me/attendance", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },

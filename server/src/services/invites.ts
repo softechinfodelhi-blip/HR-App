@@ -16,9 +16,9 @@ export async function sendInvite(db: Db, user: { id: string; email: string }, na
     data: { inviteTokenHash: hashToken(token), inviteExpiresAt: new Date(now().getTime() + INVITE_HOURS * 3600_000) },
   });
   const { companyName } = await getSettings(db);
-  await queueEmail(db, user.email, `Welcome to ${companyName}. Set your password.`, [
+  await queueEmail(db, user.email, `Welcome to Conversant at ${companyName}. Set your password.`, [
     `Hello ${name},`,
-    `An account has been created for you on the ${companyName} HR system. Open this link to set your password:`,
+    `An account has been created for you on Conversant, the ${companyName} HR system. Open this link to set your password:`,
     appLink(`/invite/${token}`),
     `The link works once and is valid for ${INVITE_HOURS} hours. If it has expired, ask your office head for a new one.`,
   ].join('\n\n'));
@@ -32,7 +32,7 @@ export async function sendReset(db: Db, user: { id: string; email: string }, nam
     data: { resetTokenHash: hashToken(token), resetExpiresAt: new Date(now().getTime() + RESET_MINUTES * 60_000) },
   });
   const { companyName } = await getSettings(db);
-  await queueEmail(db, user.email, `Reset your ${companyName} HR password`, [
+  await queueEmail(db, user.email, `Reset your Conversant password (${companyName})`, [
     `Hello ${name},`,
     'Open this link to choose a new password:',
     appLink(`/reset/${token}`),

@@ -9,16 +9,27 @@ export function cx(...a: (string | false | null | undefined)[]) { return a.filte
 export const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 // ---------- brand ----------
-// Vector files in public/brand, converted from docs/SBM Logo.pdf.
-// "mark" is the emblem (ring, bull, SBM) for small spaces and dark surfaces;
-// "full" adds "Management Consulting Private Limited" and needs a light surface.
+// The product is Conversant, made by Softech Infocom. Files in public/brand, cut from conversant-logo.png.
+// "mark" is the emblem alone; on a dark surface put it on a white tile (tile) since its top is navy.
+// "full" is the emblem over the name; "word" is the name alone, "wordWhite" the name for dark surfaces.
+// The employer's own logo (SBM) is kept for the payslip, which the employer issues.
+export const PRODUCT = 'Conversant';
+export const VENDOR = 'Softech Infocom Private Limited';
 const LOGO = {
-  mark: { src: '/brand/sbm-mark.svg', ratio: 1 },
-  full: { src: '/brand/sbm-logo.svg', ratio: 479.25 / 362.5 },
+  mark: { src: '/brand/conversant-mark.png', ratio: 432 / 263 },
+  full: { src: '/brand/conversant-logo.png', ratio: 653 / 464 },
+  word: { src: '/brand/conversant-wordmark.png', ratio: 948 / 102 },
+  wordWhite: { src: '/brand/conversant-wordmark-white.png', ratio: 948 / 102 },
 };
-export function Logo({ variant = 'mark', height, className }: { variant?: keyof typeof LOGO; height: number; className?: string }) {
+export function Logo({ variant = 'mark', height, tile, className }: { variant?: keyof typeof LOGO; height: number; tile?: boolean; className?: string }) {
   const l = LOGO[variant];
-  return <img src={l.src} alt="SBM Management Consulting" height={height} width={Math.round(height * l.ratio)} className={cx('shrink-0 select-none', className)} draggable={false} />;
+  const img = <img src={l.src} alt={PRODUCT} height={height} width={Math.round(height * l.ratio)} className={cx('shrink-0 select-none', !tile && className)} draggable={false} />;
+  if (!tile) return img;
+  return <span className={cx('inline-flex shrink-0 items-center justify-center rounded-xl bg-white', className)} style={{ padding: Math.round(height * 0.28) }}>{img}</span>;
+}
+/** The maker's credit, shown on every screen. */
+export function PoweredBy({ className }: { className?: string }) {
+  return <p className={cx('text-[12px] leading-snug', className)}>Powered by <span className="font-medium">{VENDOR}</span></p>;
 }
 
 // ---------- icons ----------

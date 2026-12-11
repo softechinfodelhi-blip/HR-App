@@ -3,22 +3,22 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { homeFor, useAuth } from '../auth';
 import { useInvite } from '../api/hooks';
-import { Button, cx, ErrorBox, Field, Icon, Logo, Skeleton, useAction } from '../ui';
+import { Button, cx, ErrorBox, Field, Icon, Logo, PoweredBy, Skeleton, useAction } from '../ui';
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-full lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <div className="hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
-        <div className="flex items-center gap-4"><Logo height={64} /><div className="font-serif text-2xl font-semibold">SBM Management</div></div>
+        <div className="flex items-center gap-4"><Logo tile height={36} /><Logo variant="wordWhite" height={20} /></div>
         <div>
           <div className="mb-4 h-1 w-12 rounded-full bg-brass" />
           <p className="max-w-sm font-serif text-3xl font-semibold leading-snug">Attendance, leave and salary for all three offices.</p>
           <p className="mt-3 max-w-sm text-white/60">Punches come straight from the office terminals. Nothing to fill in by hand.</p>
         </div>
-        <div className="text-[13px] text-white/50">Internal use only</div>
+        <PoweredBy className="text-[13px] text-white/50" />
       </div>
       <div className="flex items-center justify-center px-5 py-10">
-        <div className="anim-fade-up w-full max-w-sm">{children}</div>
+        <div className="anim-fade-up w-full max-w-sm">{children}<PoweredBy className="mt-10 text-slate lg:hidden" /></div>
       </div>
     </div>
   );
@@ -33,7 +33,7 @@ export function Login() {
   if (user) return <Navigate to={homeFor(user)} replace />;
   return (
     <Shell>
-      <Logo variant="full" height={96} className="mb-8 lg:hidden" />
+      <Logo variant="full" height={88} className="mb-8 lg:hidden" />
       <h1 className="font-serif text-[28px] font-semibold">Sign in</h1>
       <p className="mt-1 text-slate">Use your work email.</p>
       <form className="mt-6 space-y-4" onSubmit={e => { e.preventDefault(); act.run(email, password); }}>
@@ -55,7 +55,7 @@ export function ForgotPassword() {
   const act = useAction(async () => { await api.forgotPassword(email); setSent(true); });
   return (
     <Shell>
-      <Logo variant="full" height={96} className="mb-8 lg:hidden" />
+      <Logo variant="full" height={88} className="mb-8 lg:hidden" />
       {sent ? (
         <>
           <span className="anim-pop flex h-14 w-14 items-center justify-center rounded-full bg-present text-white"><Icon name="check" size={28} /></span>

@@ -1,6 +1,11 @@
-# SBM Management HR
+# Conversant
 
-Attendance, leave and monthly salary for one company with three offices.
+![Conversant](public/brand/conversant-logo.png)
+
+Attendance, leave and monthly salary for one company with three offices. Powered by Softech Infocom Private Limited.
+
+Conversant is the product name shown in the app, emails and payslips. The employer name on payslips and emails
+(SBM Management today) is the **Company name** setting, and the payslip header keeps the employer's own logo.
 
 Attendance is never typed in. Employees punch on an eSSL biometric terminal at each office door, the
 terminal pushes the punches to this server (ADMS protocol), and the app shows what the terminal recorded.

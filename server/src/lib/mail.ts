@@ -8,6 +8,10 @@ export async function queueEmail(db: Db, to: string, subject: string, body: stri
   await db.emailOutbox.create({ data: { toEmail: to, subject, body, createdAt: now() } });
 }
 
+/** Closes every email when it is sent. Not stored, so the outbox holds only the message itself. */
+export const EMAIL_SIGNATURE = '--\nConversant\nPowered by Softech Infocom Private Limited';
+const signed = (body: string) => `${body}\n\n${EMAIL_SIGNATURE}`;
+
 /** A full link into the app, for email bodies. */
 export const appLink = (path: string) => new URL(path, env.APP_URL).toString();
 
@@ -46,9 +50,9 @@ export async function sendQueuedEmails(): Promise<number> {
     let sent = 0;
     for (const m of rows) {
       try {
-        if (r) await sendWithResend(r, m.id, m.toEmail, m.subject, m.body);
+        if (r) await sendWithResend(r, m.id, m.toEmail, m.subject, signed(m.body));
         // Development without Resend: print the email so invite and reset links can be used. Never in production.
-        else console.log(`\n[mail, not sent: no RESEND_API_KEY in development]\nTo: ${m.toEmail}\nSubject: ${m.subject}\n\n${m.body}\n`);
+        else console.log(`\n[mail, not sent: no RESEND_API_KEY in development]\nTo: ${m.toEmail}\nSubject: ${m.subject}\n\n${signed(m.body)}\n`);
         // The body may hold a one-time link, so it is not kept after sending.
         await prisma.emailOutbox.update({ where: { id: m.id }, data: { status: 'sent', sentAt: now(), body: '', attempts: { increment: 1 } } });
         sent++;
