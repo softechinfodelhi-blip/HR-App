@@ -3,6 +3,10 @@
 
 generator client {
   provider = "prisma-client-js"
+  // Related rows (a request's employee, an employee's office and user) come back in the same statement as
+  // their parent instead of one statement per table. Each statement is a round trip to the database.
+  // A Prisma preview feature: removing this line goes back to one statement per table, with the same results.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
