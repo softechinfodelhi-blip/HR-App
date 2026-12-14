@@ -1,7 +1,7 @@
 // TanStack Query hooks: one per read. Each returns the small `Query` shape the screens' <Load> expects,
 // so loading, empty and error states come straight from the real request.
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Month, RequestKind, RequestRow, RequestStatus, Ymd } from '../types';
 import { api } from './index';
 import { qs } from './http';
@@ -23,6 +23,18 @@ function useQ<T>(key: QueryKey, fn: () => Promise<T>, opts: Options = {}): Query
   };
 }
 
+// How often a screen asks again by itself. Most of what changes on a screen reaches it sooner another way:
+// the bell fetches the screen again when a notification arrives or a request is decided, every write
+// refreshes what is on screen, and coming back to the window does too. These are the safety net.
+const SLOW = 5 * 60_000;
+
+// ----- the live stream -----
+let liveOn = false;
+const liveSubs = new Set<() => void>();
+const setLive = (on: boolean) => { if (on !== liveOn) { liveOn = on; liveSubs.forEach(f => f()); } };
+/** True while the server's event stream is connected. The board is then told when to refresh and hardly needs to ask. */
+const useLive = () => useSyncExternalStore(cb => { liveSubs.add(cb); return () => { liveSubs.delete(cb); }; }, () => liveOn, () => false);
+
 // ----- organisation, people -----
 export const useOffices = (userId: string) => useQ(['offices', userId], () => api.offices());
 export const useSettings = () => useQ(['settings'], () => api.settings());
@@ -31,8 +43,12 @@ export const useEmployee = (id: string) => useQ(['employee', id], () => api.empl
 export const useLedger = (id: string, enabled: boolean) => useQ(['ledger', id], () => api.ledger(id), { enabled });
 
 // ----- attendance -----
-export const useToday = (scope: string) => useQ(['today', scope], () => api.today(scope), { pollMs: 60_000 }); // the live stream refreshes it sooner
-export const useRegister = (scope: string, month: Month) => useQ(['register', scope, month], () => api.register(scope, month), { pollMs: 60_000 });
+// The board: every minute, or every five while the live stream is connected and refreshes it the moment a punch arrives.
+export function useToday(scope: string) {
+  const live = useLive();
+  return useQ(['today', scope], () => api.today(scope), { pollMs: live ? SLOW : 60_000 });
+}
+export const useRegister = (scope: string, month: Month) => useQ(['register', scope, month], () => api.register(scope, month), { pollMs: 120_000 });
 export const useDay = (employeeId: string, date: Ymd) => useQ(['day', employeeId, date], () => api.day(employeeId, date));
 export const useTerminals = (scope: string) => useQ(['terminals', scope], () => api.terminals(scope), { pollMs: 15_000 });
 export const useUnregisteredTerminals = () => useQ(['terminals-unregistered'], () => api.unregisteredTerminals(), { pollMs: 15_000 });
@@ -42,7 +58,7 @@ export const useUnmatchedPunches = (scope: string) => useQ(['punches-unmatched',
 // ----- requests, leave -----
 export const useRequests = (scope: string, kind: RequestKind, status: RequestStatus | 'decided', pollMs?: number) =>
   useQ(['requests', scope, kind, status], () => api.requests({ scope, kind, status }), { pollMs });
-export const useQueue = (scope: string) => useQ(['queue', scope], () => api.queue(scope), { pollMs: 30_000 });
+export const useQueue = (scope: string) => useQ(['queue', scope], () => api.queue(scope), { pollMs: SLOW }); // each request waiting for you also arrives in the bell
 export const useMyRequests = () => useQ(['my-requests'], () => api.myRequests());
 export const useMyBalances = () => useQ(['my-balances'], () => api.myBalances());
 export const useLeaveCalendar = (scope: string, month: Month) => useQ(['leave-calendar', scope, month], () => api.leaveCalendar(scope, month));
@@ -57,8 +73,8 @@ export const usePayslip = (employeeId: string, month: Month) => useQ(['payslip',
 export const useMyPayslips = () => useQ(['my-payslips'], () => api.myPayslips());
 
 // ----- employee self service -----
-export const useMyHome = (enabled = true) => useQ(['my-home'], () => api.myHome(), { pollMs: 30_000, enabled });
-export const useMyMonth = (month: Month) => useQ(['my-month', month], () => api.myMonth(month), { pollMs: 60_000 });
+export const useMyHome = (enabled = true) => useQ(['my-home'], () => api.myHome(), { pollMs: 60_000, enabled }); // shows today's punches, which arrive without a notification
+export const useMyMonth = (month: Month) => useQ(['my-month', month], () => api.myMonth(month), { pollMs: 120_000 });
 
 // ----- shell -----
 /**
@@ -124,10 +140,14 @@ export function useLiveBoard(scope: string) {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { for (const k of keys) void qc.invalidateQueries({ queryKey: [k] }); }, 250);
     };
+    // `ready` is the server's first line on every connection. After a reconnect, events may have been missed: catch up once.
+    let connectedBefore = false;
+    es.addEventListener('ready', () => { setLive(true); if (connectedBefore) refresh(['today', 'register', 'punches', 'punches-unmatched', 'terminals'])(); connectedBefore = true; });
+    es.addEventListener('error', () => setLive(false)); // the board goes back to asking every minute until it reconnects
     es.addEventListener('punch', refresh(['today', 'punches', 'punches-unmatched', 'terminals']));
     es.addEventListener('day', refresh(['today', 'register']));
     es.addEventListener('device', refresh(['today', 'terminals', 'terminals-unregistered', 'offices']));
     // The browser reconnects by itself after an error or when the server ends the stream.
-    return () => { if (timer) clearTimeout(timer); es.close(); };
+    return () => { if (timer) clearTimeout(timer); es.close(); setLive(false); };
   }, [scope, qc]);
 }

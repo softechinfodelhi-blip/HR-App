@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { Prisma, prisma } from './db';
 import { isProd } from './env';
+import { cacheScope } from './lib/cache';
 import { HttpError } from './lib/errors';
 import { localDateTime, now } from './lib/time';
 import { loadSession, sameOrigin } from './middleware/auth';
@@ -67,6 +68,7 @@ export function createApp(opts: AppOptions = {}): Express {
 
   api.use(sameOrigin);
   api.use(loadSession);
+  api.use(cacheScope); // after the body is read: from here on a request's own async work keeps its context
 
   const limit = opts.authRateLimit ?? 10;
   // A whole office shares one IP address, so the limit per IP is generous. It still stops a script.

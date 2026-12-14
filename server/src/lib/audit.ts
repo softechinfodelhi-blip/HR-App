@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import { Prisma } from '../db';
 import type { Actor } from '../services/permissions';
+import { touch } from './cache';
 import { now } from './time';
 
 export interface AuditInput {
@@ -20,6 +21,7 @@ const json = (v: unknown) => (v === undefined || v === null ? Prisma.JsonNull : 
 
 /** Every mutation calls this inside its own transaction. `actor` is null for scheduled jobs. */
 export async function audit(db: Db, actor: Actor | null, a: AuditInput): Promise<void> {
+  touch(); // a mutation: whatever is cached may be out of date once this commits
   await db.auditLog.create({
     data: {
       actorId: actor?.userId ?? null, actorName: actor?.name ?? 'System', officeId: a.officeId ?? null,

@@ -176,7 +176,7 @@ export function RequestsList({ kind, title, sub, actions }: { kind: RequestKind;
   const { user } = useAuth();
   const { scope, label } = useScope();
   const [tab, setTab] = useState<'pending' | 'decided'>('pending');
-  const pending = useRequests(scope, kind, 'pending', 30_000);
+  const pending = useRequests(scope, kind, 'pending', 120_000);
   const decided = useRequests(scope, kind, 'decided');
   const reload = () => { pending.reload(); decided.reload(); };
   const q = tab === 'pending' ? pending : decided;

@@ -10,6 +10,7 @@ import { notify, adminUserIds, headUserId } from '../lib/notify';
 import { addDays, dateRange, dbDate, dow, hhmmOf, istToUtc, monthDays, monthOf, now, secondsOfDay, today, ymdFromDb, ymdOf, type Month, type Ymd } from '../lib/time';
 import { dayKind, loadCalendars, type SaturdayOff } from './calendar';
 import { classifyDay, countDays, type AttendanceMode, type DayResult, type OfficeRules } from './day-rules';
+import { allOffices, lockedRuns, officesById } from './reference';
 
 /** The 23:55 job closes the day. After that, today is judged like a past day. */
 export const FINALIZE_SEC = 23 * 3600 + 55 * 60;
@@ -88,9 +89,9 @@ export async function computeDays(db: Db, emps: Emp[], from: Ymd, to: Ymd, opts:
   const months = [...new Set(dateRange(from, to).map(monthOf))];
 
   const [offices, calendars, locks, punches, corrections, leaves, wfhs] = await Promise.all([
-    db.office.findMany({ where: { id: { in: officeIds } } }),
+    officesById(db, officeIds),
     loadCalendars(db, officeIds, from, to),
-    opts.ignoreLock ? [] : db.payrollRun.findMany({ where: { officeId: { in: officeIds }, month: { in: months }, status: 'locked' }, select: { officeId: true, month: true } }),
+    opts.ignoreLock ? [] : lockedRuns(db, officeIds, months),
     db.rawPunch.findMany({
       where: { terminalUserId: { in: tuids }, punchTime: { gte: istToUtc(from), lt: istToUtc(addDays(to, 1)) } },
       select: { terminalUserId: true, punchTime: true, device: { select: { officeId: true } } },
@@ -202,15 +203,43 @@ export async function freezeDays(db: Db, days: Map<string, DayResult[]>, from: Y
  * a leave or work from home decision and a holiday or override change. Does nothing in a locked month.
  * Returns the office to tell, or null when nothing was done. Call `announceDay` after the transaction commits.
  */
-export async function recomputeDay(db: Db, employeeId: string, date: Ymd): Promise<{ officeId: string; employeeId: string; date: Ymd } | null> {
-  const e = await db.employee.findUnique({ where: { id: employeeId }, select: empSelect });
-  if (!e) return null;
-  const run = await db.payrollRun.findUnique({ where: { officeId_month: { officeId: e.officeId, month: monthOf(date) } }, select: { status: true } });
-  if (run?.status === 'locked') return null; // never recompute a locked month
-  const days = (await computeDays(db, [e], date, date, { closeToday: true })).get(e.id)!;
-  const finalized = date < today() || secondsOfDay(now()) >= FINALIZE_SEC;
-  await storeDays(db, e.id, days, finalized);
-  return { officeId: e.officeId, employeeId, date };
+export async function recomputeDay(db: Db, employeeId: string, date: Ymd): Promise<Recomputed | null> {
+  return recomputeDates(db, [employeeId], [date]);
+}
+type Recomputed = { officeId: string; employeeId: string; date: Ymd };
+
+/**
+ * Recomputes and stores several dates, for one person or several, in one pass: the punches, requests and
+ * calendar are read once for the whole span instead of once for every day. A five day leave is one read
+ * of everything and five rows written. Locked months are left alone, as in `recomputeDay`.
+ * Returns the last day stored, to announce, or null when nothing was done.
+ */
+export async function recomputeDates(db: Db, employeeIds: string[], dates: Ymd[]): Promise<Recomputed | null> {
+  const span = [...new Set(dates)].sort();
+  if (!employeeIds.length || !span.length) return null;
+  const emps = await db.employee.findMany({ where: { id: { in: employeeIds } }, select: empSelect });
+  if (!emps.length) return null;
+  // Asked of the database every time, never from memory: a locked month must never be rewritten.
+  const runs = await db.payrollRun.findMany({
+    where: { officeId: { in: [...new Set(emps.map(e => e.officeId))] }, month: { in: [...new Set(span.map(monthOf))] }, status: 'locked' },
+    select: { officeId: true, month: true },
+  });
+  const locked = new Set(runs.map(r => `${r.officeId}|${r.month}`));
+  const open = (e: Emp) => span.filter(d => !locked.has(`${e.officeId}|${monthOf(d)}`));
+  const todo = emps.filter(e => open(e).length);
+  if (!todo.length) return null;
+  const days = await computeDays(db, todo, span[0], span[span.length - 1], { closeToday: true });
+  const t = today(); const dayOver = secondsOfDay(now()) >= FINALIZE_SEC;
+  let last: Recomputed | null = null;
+  for (const e of todo) {
+    const want = new Set(open(e));
+    const mine = days.get(e.id)!.filter(d => want.has(d.date));
+    const final = (d: DayResult) => d.date < t || dayOver;
+    await storeDays(db, e.id, mine.filter(final), true);
+    await storeDays(db, e.id, mine.filter(d => !final(d)), false);
+    last = { officeId: e.officeId, employeeId: e.id, date: mine[mine.length - 1].date };
+  }
+  return last;
 }
 export function announceDay(d: { officeId: string; employeeId: string; date: Ymd } | null) {
   if (d) publish({ type: 'day', officeIds: [d.officeId], data: { employeeId: d.employeeId, date: d.date } });
@@ -219,7 +248,7 @@ export function announceDay(d: { officeId: string; employeeId: string; date: Ymd
 /** A holiday or override changed: recompute that date for everyone in the office. */
 export async function recomputeOfficeDate(db: Db, officeId: string, date: Ymd): Promise<void> {
   const emps = await db.employee.findMany({ where: { officeId, ...employedWhere(date, date) }, select: { id: true } });
-  for (const e of emps) await recomputeDay(db, e.id, date);
+  await recomputeDates(db, emps.map(e => e.id), [date]);
 }
 
 /** The 23:55 job: store the final result of the day for everyone. */
@@ -266,6 +295,6 @@ export function toView(d: DayResult, officeNames: Map<string, string>): DayView 
   };
 }
 export async function officeNameMap(db: Db): Promise<Map<string, string>> {
-  return new Map((await db.office.findMany({ select: { id: true, name: true } })).map(o => [o.id, o.name]));
+  return new Map((await allOffices(db)).map(o => [o.id, o.name]));
 }
 export { countDays };

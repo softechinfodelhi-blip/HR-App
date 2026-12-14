@@ -11,6 +11,7 @@ import { dayBounds, terminalStatuses } from '../services/devices';
 import { dayKind, loadCalendars } from '../services/calendar';
 import { isLocked } from '../services/locks';
 import { assertCanView, canManage } from '../services/permissions';
+import { allOffices } from '../services/reference';
 import { leaveInclude, leaveRow } from '../services/leave';
 import { correctDirectly, correctionInclude, correctionRow, userNames } from '../services/requests';
 import { wfhInclude, wfhRow } from '../services/wfh';
@@ -30,7 +31,7 @@ export function attendanceRoutes(): Router {
     const scope = scopeWhere(req);
     const date = today(); const t = now();
     const [offices, emps, names, terminals] = await Promise.all([
-      prisma.office.findMany({ where: scope.officeId ? { id: scope.officeId } : {}, orderBy: { number: 'asc' } }),
+      allOffices(prisma).then(all => all.filter(o => !scope.officeId || o.id === scope.officeId)),
       prisma.employee.findMany({ where: { ...scope, ...employedWhere(date, date) }, select: empSelect, orderBy: { name: 'asc' } }),
       officeNameMap(prisma), terminalStatuses(prisma, scope),
     ]);

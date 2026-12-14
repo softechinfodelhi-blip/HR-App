@@ -2,6 +2,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../db';
 import { env, isProd } from '../env';
+import { alsoClear, cachingOn } from '../lib/cache';
 import { fail } from '../lib/errors';
 import { now } from '../lib/time';
 import { hashSession, newToken } from '../lib/tokens';
@@ -19,6 +20,15 @@ declare module 'express-serve-static-core' {
 export const SESSION_COOKIE = 'sid';
 const IDLE_MS = 12 * 3600 * 1000; // signed out after 12 hours without a request
 const MAX_MS = 7 * 24 * 3600 * 1000; // and after 7 days in any case
+
+/**
+ * Signed-in people seen in the last minute, by session token hash, so a request does not start with three
+ * reads of the same rows. Emptied with the other caches whenever anything is changed in the app, which is
+ * how a switched-off account, a new role or a password reset takes effect at once.
+ */
+const SEEN_MS = 60_000;
+const seen = new Map<string, { actor: Actor; expiresAt: number; at: number }>();
+alsoClear(() => seen.clear());
 
 const apiRole = (r: string): ApiRole => (r === 'office_head' ? 'head' : (r as ApiRole));
 
@@ -45,7 +55,7 @@ export async function startSession(res: Response, userId: string): Promise<void>
 
 export async function endSession(req: Request, res: Response): Promise<void> {
   const token = readCookie(req, SESSION_COOKIE);
-  if (token) await prisma.session.deleteMany({ where: { tokenHash: hashSession(token) } });
+  if (token) { seen.delete(hashSession(token)); await prisma.session.deleteMany({ where: { tokenHash: hashSession(token) } }); }
   res.clearCookie(SESSION_COOKIE, cookieOptions());
 }
 
@@ -53,12 +63,17 @@ export async function endSession(req: Request, res: Response): Promise<void> {
 export async function loadSession(req: Request, _res: Response, next: NextFunction) {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return next();
+  const hash = hashSession(token);
+  const t = now();
+  const hit = cachingOn() ? seen.get(hash) : undefined;
+  // Within the minute the person is plainly not idle. The 7 day limit is checked here too.
+  if (hit && hit.expiresAt > t.getTime() && t.getTime() >= hit.at && t.getTime() - hit.at < SEEN_MS) { req.actor = hit.actor; return next(); }
+  seen.delete(hash);
   const s = await prisma.session.findUnique({
-    where: { tokenHash: hashSession(token) },
+    where: { tokenHash: hash },
     include: { user: { include: { employee: true } } },
   });
   if (!s) return next();
-  const t = now();
   if (s.expiresAt <= t || t.getTime() - s.lastUsedAt.getTime() > IDLE_MS) {
     await prisma.session.deleteMany({ where: { id: s.id } });
     return next();
@@ -74,6 +89,10 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
     userId: u.id, sessionId: s.id, role: apiRole(u.role), employeeId: u.employeeId,
     officeId: u.employee?.officeId ?? null, name: u.employee?.name ?? u.name, email: u.email,
   };
+  if (cachingOn()) {
+    if (seen.size > 5000) seen.clear();
+    seen.set(hash, { actor: req.actor, expiresAt: s.expiresAt.getTime(), at: t.getTime() });
+  }
   next();
 }
 

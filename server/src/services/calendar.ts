@@ -1,6 +1,7 @@
 // The office calendar: weekly offs, holidays and calendar overrides.
 import type { Db } from '../db';
 import { addDays, dbDate, dow, ymdFromDb, type Ymd } from '../lib/time';
+import { calendarRows, officesById } from './reference';
 
 /** Which Saturdays an office has off. Set per office. */
 export type SaturdayOff = 'second_fourth' | 'all' | 'none';
@@ -55,12 +56,7 @@ export function workingDaysElapsed(from: Ymd, to: Ymd, cal: OfficeCalendar): num
 /** Calendars for several offices at once. Every office id asked for gets an entry. */
 export async function loadCalendars(db: Db, officeIds: string[], from: Ymd, to: Ymd): Promise<Map<string, OfficeCalendar>> {
   const out = new Map<string, OfficeCalendar>(officeIds.map(id => [id, emptyCalendar()]));
-  const range = { gte: dbDate(from), lte: dbDate(to) };
-  const [offices, holidays, overrides] = await Promise.all([
-    db.office.findMany({ where: { id: { in: officeIds } }, select: { id: true, saturdayOff: true } }),
-    db.holiday.findMany({ where: { officeId: { in: officeIds }, date: range } }),
-    db.calendarOverride.findMany({ where: { officeId: { in: officeIds }, date: range } }),
-  ]);
+  const [offices, { holidays, overrides }] = await Promise.all([officesById(db, officeIds), calendarRows(db, officeIds, dbDate(from), dbDate(to))]);
   for (const o of offices) out.get(o.id)!.saturdays = o.saturdayOff;
   for (const h of holidays) out.get(h.officeId)!.holidays.set(ymdFromDb(h.date), h.name);
   for (const o of overrides) out.get(o.officeId)!.overrides.set(ymdFromDb(o.date), { kind: o.kind, name: o.name });

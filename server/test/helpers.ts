@@ -2,6 +2,7 @@
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/db';
+import { clearCaches } from '../src/lib/cache';
 import { hashPassword } from '../src/lib/password';
 import { dbDate, setNow } from '../src/lib/time';
 
@@ -12,6 +13,7 @@ export type Agent = ReturnType<typeof request.agent>;
 /** Empties every table. */
 export async function resetDb() {
   setNow(null);
+  clearCaches();
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`select tablename from pg_tables where schemaname = 'public' and tablename <> '_prisma_migrations'`;
   await prisma.$executeRawUnsafe(`truncate table ${tables.map(t => `"${t.tablename}"`).join(', ')} restart identity cascade`);
 }
