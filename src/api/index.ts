@@ -134,8 +134,11 @@ export const api = {
   // =====================================================================
   // Notifications, audit, search
   // =====================================================================
-  notifications: async () => (await get<{ unread: number; items: Notification[] }>('/notifications')).items,
-  markNotificationsRead: () => http<void>('POST', '/notifications/read'),
+  /** The latest 30, and how many are unread in all (which can be more than the list shows). */
+  notifications: () => get<{ unread: number; items: Notification[] }>('/notifications'),
+  // Reading a notification changes nothing but the bell, so the rest of the screen is not fetched again.
+  markNotificationsRead: () => http<void>('POST', '/notifications/read', undefined, { quiet: true }),
+  markNotificationRead: (id: string) => http<void>('POST', `/notifications/${id}/read`, undefined, { quiet: true }),
   audit: (q: { scope: Scope; search?: string }) => list<AuditEntry>('/audit', { office: q.scope, search: q.search, pageSize: 200 }),
   search: (q: string, scope: Scope) => (q.trim() ? get<SearchHit[]>('/search', { q: q.trim(), office: scope }) : Promise.resolve([] as SearchHit[])),
 };

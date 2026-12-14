@@ -92,7 +92,7 @@ export async function requestCorrection(db: Db, actor: Actor, input: TimesInput 
     include: correctionInclude,
   });
   await audit(db, actor, { action: 'Correction requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(input.date)}. ${timesText(input.inTime, input.outTime)}`, new: { date: input.date, inTime: input.inTime, outTime: input.outTime, reason: input.reason } });
-  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'correction_requested', text: `${e.name} asked to correct ${fmtDate(input.date)}`, link: '/attendance/corrections' });
+  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'correction_requested', text: `${e.name} asked to correct ${fmtDate(input.date)}`, link: '/attendance/corrections', request: { id: c.id, kind: 'correction' } });
   return c;
 }
 
@@ -128,7 +128,7 @@ export async function requestClientVisit(db: Db, actor: Actor, input: ClientVisi
   });
   await audit(db, actor, { action: 'Client visit requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(date)}. ${input.client}. Left ${clock(hhmm(outMin))}, out counted as ${clock(hhmm(outCounted))}`, new: { date, client: input.client, leftAt: hhmm(outMin), outTime: hhmm(outCounted), reason: input.reason } });
   for (const to of await approverUserIds(db, e)) {
-    await notify(db, to, { type: 'client_visit_requested', text: `${e.name} left at ${clock(hhmm(outMin))} for a client visit (${input.client})`, link: '/attendance/corrections', emailBody: `Purpose: ${input.reason}` });
+    await notify(db, to, { type: 'client_visit_requested', text: `${e.name} left at ${clock(hhmm(outMin))} for a client visit (${input.client})`, link: '/attendance/corrections', emailBody: `Purpose: ${input.reason}`, request: { id: c.id, kind: 'correction' } });
   }
   return c;
 }

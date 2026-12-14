@@ -1,5 +1,5 @@
 // The one place that talks to the server. Same origin, so the session cookie goes along by itself.
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import { syncClock } from '../lib/format';
 
 export class ApiError extends Error {
@@ -16,6 +16,17 @@ export const queryClient = new QueryClient({
       retry: (count, error) => !(error instanceof ApiError) && count < 2,
     },
   },
+});
+
+// Coming back to the app fetches what is on screen again. The library only notices a tab that was hidden
+// (another tab, a minimised window, a phone's home screen). A window that was merely behind another one
+// stays "visible" the whole time, so clicking back into it counts too.
+focusManager.setEventListener(onFocus => {
+  if (typeof window === 'undefined' || !window.addEventListener) return;
+  const listener = () => onFocus();
+  window.addEventListener('visibilitychange', listener, false);
+  window.addEventListener('focus', listener, false);
+  return () => { window.removeEventListener('visibilitychange', listener); window.removeEventListener('focus', listener); };
 });
 
 let onUnauthorized: () => void = () => {};

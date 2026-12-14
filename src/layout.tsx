@@ -165,13 +165,14 @@ function Bell() {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);
-  const list = q.data ?? [];
-  const unread = list.filter(n => !n.read).length;
+  const list = q.data?.items ?? [];
+  // The server's count: everything unread, not only what is among the 30 shown.
+  const unread = q.data?.unread ?? 0;
   return (
     <div className="relative" ref={ref}>
       <button aria-label={`Notifications, ${unread} unread`} onClick={() => { setOpen(o => !o); }} className="relative flex h-10 w-10 items-center justify-center rounded-lg hover:bg-mist">
         <Icon name="bell" />
-        {unread > 0 && <span key={unread} className="anim-pop absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-white">{unread}</span>}
+        {unread > 0 && <span key={unread} className="anim-pop absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-white">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
         <div className="anim-fade-up absolute right-0 top-12 z-40 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-mist bg-white shadow-xl">
@@ -181,7 +182,7 @@ function Bell() {
           </div>
           <div className="max-h-96 divide-y divide-mist overflow-y-auto">
             {list.length === 0 && <p className="px-4 py-8 text-center text-slate">Nothing new. You will also get these by email.</p>}
-            {list.map(n => <BellItem key={n.id} n={n} onOpen={async () => { close(); nav(n.link); await api.markNotificationsRead(); q.reload(); }} onChanged={q.reload} />)}
+            {list.map(n => <BellItem key={n.id} n={n} onOpen={async () => { close(); nav(n.link); if (!n.read) { try { await api.markNotificationRead(n.id); } finally { q.reload(); } } }} onChanged={q.reload} />)}
           </div>
         </div>
       )}

@@ -75,7 +75,7 @@ export async function requestWfh(db: Db, actor: Actor, input: WfhInput): Promise
     include: wfhInclude,
   });
   await audit(db, actor, { action: 'Work from home requested', entity: 'wfh_request', entityId: w.id, officeId: e.officeId, detail: `${e.name}, ${fmtRange(input.from, input.to)}, ${fmtDays(days)}`, new: { ...input, days } });
-  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'wfh_requested', text: `${e.name} asked to work from home, ${fmtRange(input.from, input.to)}`, link: '/leave/wfh' });
+  for (const to of await approverUserIds(db, e)) await notify(db, to, { type: 'wfh_requested', text: `${e.name} asked to work from home, ${fmtRange(input.from, input.to)}`, link: '/leave/wfh', request: { id: w.id, kind: 'wfh' } });
   return w;
 }
 

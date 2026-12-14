@@ -209,8 +209,10 @@ describe('approval', () => {
     await priya.post('/api/notifications/read');
     expect((await priya.get('/api/notifications')).body).toMatchObject({ unread: 0, items: [{ read: true }] });
     expect((await head.get('/api/requests/queue')).body).toEqual([]);
-    // The head's notification no longer offers a decision.
-    expect((await head.get('/api/notifications')).body.items[0].request).toEqual({ id: made.body.id, status: 'approved', canAct: false });
+    // The head's notification no longer offers a decision, and no longer counts as unread: the request is dealt with.
+    const after = (await head.get('/api/notifications')).body;
+    expect(after.items[0].request).toEqual({ id: made.body.id, kind: 'leave', status: 'approved', canAct: false });
+    expect(after).toMatchObject({ unread: 0, items: [{ read: true }] });
   });
 
   it('rejecting needs a comment, writes no ledger row, and the employee sees the reason', async () => {
@@ -376,7 +378,11 @@ describe('escalation', () => {
       "Priya Nair's CL for Wed 25 Nov has waited 2 working days for a decision", "Priya Nair's correction for Thu 12 Nov has waited 2 working days for a decision",
     ]);
     // The admin can decide the escalated leave from the notification. The correction is decided on its own page.
-    expect((await admin2.get('/api/notifications')).body.items.map((n: { request?: unknown }) => n.request).filter(Boolean)).toEqual([{ id: made.body.id, status: 'pending', canAct: true }]);
+    const asked = (await admin2.get('/api/notifications')).body;
+    expect(asked.unread).toBe(2);
+    expect(asked.items.map((n: { request: { kind: string } }) => n.request).sort((x: { kind: string }, y: { kind: string }) => x.kind.localeCompare(y.kind))).toEqual([
+      { id: fix.body.id, kind: 'correction', status: 'pending', canAct: false }, { id: made.body.id, kind: 'leave', status: 'pending', canAct: true },
+    ]);
     expect(await prisma.auditLog.count({ where: { action: 'Request escalated', actorId: null } })).toBe(2);
     // Still in the head's queue too, at the top. Either can decide.
     const head = await signIn(w.head1.email);
@@ -384,6 +390,8 @@ describe('escalation', () => {
     expect((await decide(head, made.body.id)).status).toBe(204);
     expect((await decide(admin2, fix.body.id)).status).toBe(204);
     expect((await admin2.get('/api/requests/queue')).body).toEqual([]);
+    // Both are decided, one of them by the head: nothing is left unread in the admin's bell.
+    expect((await admin2.get('/api/notifications')).body).toMatchObject({ unread: 0, items: [{ read: true }, { read: true }] });
   });
 
   it('uses the setting and that office\'s own calendar', async () => {
@@ -448,5 +456,98 @@ describe('ledger, adjustments and the leave calendar', () => {
     expect(on('2026-11-23').people.map((p: { name: string; pending: boolean; half: boolean }) => [p.name, p.pending, p.half])).toEqual([['Aarav Mehta', true, true], ['Priya Nair', false, false]]);
     expect((await head.get(`/api/leave/calendar?month=2026-11&office=${w.o2.id}`)).status).toBe(403);
     expect((await head.get('/api/attendance/today')).body.counts).toMatchObject({ onLeave: 0, waiting: 1 });
+  });
+});
+
+describe('the bell', () => {
+  type Item = { id: string; text: string; read: boolean; request?: { id: string; kind: string; status: string; canAct: boolean } };
+  const bell = async (agent: Agent) => (await agent.get('/api/notifications')).body as { unread: number; items: Item[] };
+
+  it('a request decided on any screen, by anyone, leaves the unread count. Undo brings it back', async () => {
+    await give(w.priya.id, 5, 5);
+    const priya = await signIn(w.priya.email);
+    const head = await signIn(w.head1.email);
+    const admin = await signIn(w.admin.email);
+    const made = await apply(priya, { from: '2026-11-18', to: '2026-11-18' });
+    expect(await bell(head)).toMatchObject({ unread: 1, items: [{ read: false, request: { status: 'pending', canAct: true } }] });
+
+    // The admin approves it on the Leave page. The head never opened the bell.
+    expect((await decide(admin, made.body.id)).status).toBe(204);
+    expect(await bell(head)).toMatchObject({ unread: 0, items: [{ read: true, request: { id: made.body.id, kind: 'leave', status: 'approved', canAct: false } }] });
+    expect(await prisma.notification.count({ where: { userId: w.head1.userId, readAt: null } })).toBe(0); // stored, not worked out on every poll
+    // The employee has one new notification of her own.
+    expect(await bell(priya)).toMatchObject({ unread: 1, items: [{ text: 'Your CL for Wed 18 Nov was approved', read: false }] });
+
+    // The admin takes the decision back: the request is waiting for the head again.
+    expect((await admin.post(`/api/requests/${made.body.id}/undo`)).status).toBe(204);
+    expect(await bell(head)).toMatchObject({ unread: 1, items: [{ read: false, request: { status: 'pending', canAct: true } }] });
+    expect((await decide(head, made.body.id, 'rejected', 'Too many people away')).status).toBe(204);
+    expect(await bell(head)).toMatchObject({ unread: 0, items: [{ read: true, request: { status: 'rejected', canAct: false } }] });
+  });
+
+  it('a request the employee withdraws is settled too, and one she brings back is waiting again', async () => {
+    await give(w.priya.id, 5, 5);
+    const priya = await signIn(w.priya.email);
+    const head = await signIn(w.head1.email);
+    const made = await apply(priya, { from: '2026-11-18', to: '2026-11-18' });
+    expect((await priya.post(`/api/requests/${made.body.id}/cancel`)).status).toBe(204);
+    expect(await bell(head)).toMatchObject({ unread: 0, items: [{ read: true, request: { status: 'cancelled', canAct: false } }] });
+    expect((await priya.post(`/api/requests/${made.body.id}/restore`)).status).toBe(204);
+    expect(await bell(head)).toMatchObject({ unread: 1, items: [{ read: false, request: { status: 'pending', canAct: true } }] });
+  });
+
+  it('corrections and work from home show what became of them, and are decided on their own page', async () => {
+    const priya = await signIn(w.priya.email);
+    const head = await signIn(w.head1.email);
+    const fix = await priya.post('/api/corrections').send({ date: '2026-11-06', outTime: '18:00', reason: 'Forgot' });
+    const home = await priya.post('/api/wfh').send({ from: '2026-11-20', to: '2026-11-20', reason: 'Plumber at home' });
+    expect(fix.status).toBe(201); expect(home.status).toBe(201);
+    const of = (b: { items: Item[] }, id: string) => b.items.find(n => n.request?.id === id)?.request;
+    let b = await bell(head);
+    expect(b.unread).toBe(2);
+    expect(of(b, fix.body.id)).toEqual({ id: fix.body.id, kind: 'correction', status: 'pending', canAct: false });
+    expect(of(b, home.body.id)).toEqual({ id: home.body.id, kind: 'wfh', status: 'pending', canAct: false });
+
+    expect((await decide(head, fix.body.id)).status).toBe(204);
+    b = await bell(head);
+    expect(b.unread).toBe(1);
+    expect(of(b, fix.body.id)).toMatchObject({ status: 'approved' });
+    expect((await decide(head, home.body.id, 'rejected', 'Client is visiting')).status).toBe(204);
+    b = await bell(head);
+    expect(b.unread).toBe(0);
+    expect(of(b, home.body.id)).toMatchObject({ status: 'rejected' });
+    expect(b.items.every(n => n.read)).toBe(true);
+  });
+
+  it('opening one notification marks that one as read, not the others', async () => {
+    await give(w.priya.id, 5, 5);
+    const priya = await signIn(w.priya.email);
+    const head = await signIn(w.head1.email);
+    await apply(priya, { from: '2026-11-18', to: '2026-11-18' });
+    await apply(priya, { from: '2026-11-25', to: '2026-11-25' });
+    const before = await bell(head);
+    expect(before.unread).toBe(2);
+    const first = before.items.find(n => n.text.endsWith('Wed 18 Nov'))!;
+
+    // Nobody can mark someone else's notification.
+    expect((await priya.post(`/api/notifications/${first.id}/read`)).status).toBe(204);
+    expect((await bell(head)).unread).toBe(2);
+    expect((await head.post('/api/notifications/not-an-id/read')).status).toBe(422);
+
+    expect((await head.post(`/api/notifications/${first.id}/read`)).status).toBe(204);
+    const after = await bell(head);
+    expect(after.unread).toBe(1);
+    expect(after.items.map(n => [n.text.slice(-10), n.read]).sort()).toEqual([['Wed 18 Nov', true], ['Wed 25 Nov', false]]);
+    // Read, but still waiting for a decision: it can still be decided from the bell.
+    expect(after.items.find(n => n.id === first.id)!.request).toMatchObject({ status: 'pending', canAct: true });
+    expect((await head.post('/api/notifications/read')).status).toBe(204);
+    expect((await bell(head)).unread).toBe(0);
+  });
+
+  it('the count is of everything unread, not only the 30 shown', async () => {
+    await prisma.notification.createMany({ data: Array.from({ length: 35 }, (_, i) => ({ userId: w.priya.userId, type: 'test', payload: { text: `Note ${i}`, link: '/me' } })) });
+    const b = await bell(await signIn(w.priya.email));
+    expect(b.unread).toBe(35);
+    expect(b.items).toHaveLength(30);
   });
 });

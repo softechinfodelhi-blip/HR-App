@@ -3,6 +3,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { Prisma, prisma, type Db } from '../db';
 import { fail } from '../lib/errors';
+import { reopenRequestNotifications } from '../lib/notify';
 import { dbDate, monthDays, today, ymdFromDb } from '../lib/time';
 import { pageOf, parse, zHhmm, zListQuery, zUuid, zYmd } from '../lib/validate';
 import { actorOf, officeScope, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
@@ -101,7 +102,10 @@ export function requestRoutes(): Router {
     const a = actorOf(req);
     announceDay(await prisma.$transaction(async tx => {
       const f = await find(tx, req);
-      return f.kind === 'correction' ? undoCorrection(tx, a, f.c) : f.kind === 'leave' ? undoLeave(tx, a, f.l) : undoWfh(tx, a, f.w);
+      const changed = await (f.kind === 'correction' ? undoCorrection(tx, a, f.c) : f.kind === 'leave' ? undoLeave(tx, a, f.l) : undoWfh(tx, a, f.w));
+      // Pending again: it is back in the bell of whoever decides it.
+      await reopenRequestNotifications(tx, parse(zUuid, req.params.id));
+      return changed;
     }, { timeout: 30_000 }));
     res.status(204).end();
   });
@@ -140,6 +144,7 @@ export function requestRoutes(): Router {
         if (f.kind === 'correction') await cancelCorrection(tx, a, f.c, restore);
         else if (f.kind === 'leave') await cancelLeave(tx, a, f.l, restore);
         else await cancelWfh(tx, a, f.w, restore);
+        if (restore) await reopenRequestNotifications(tx, parse(zUuid, req.params.id));
       });
       res.status(204).end();
     });

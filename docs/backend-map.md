@@ -21,7 +21,7 @@ Conventions
 | Login `/login` | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, **new** `POST /auth/forgot` |
 | Set password `/invite/:token` | `GET /auth/invites/:token`, `POST /auth/invites/:token` |
 | **New** reset `/reset/:token` (reuses the SetPassword screen) | `GET /auth/reset/:token`, `POST /auth/reset/:token` |
-| Shell: office switcher, bell, Ctrl+K, profile menu | `GET /offices`, `GET /notifications`, `POST /notifications/read`, `GET /search?q=&office=` (demo clock menu removed) |
+| Shell: office switcher, bell, Ctrl+K, profile menu | `GET /offices`, `GET /notifications`, `POST /notifications/read`, `POST /notifications/:id/read`, `GET /search?q=&office=` (demo clock menu removed) |
 | Home `/` (admin and head) | `GET /attendance/today?office=` + **SSE** `GET /live?office=` (replaces polling), `GET /requests/queue?office=`, `GET /me/home` (head's own card), admin: `GET /overview` (office cards: headcount, in today, terminal, on-time rate, office of the month) |
 | People `/people` | `GET /employees?office=&status=&search=`, `POST /employees`, `DELETE /employees/:id` (undo, only while invited), `GET /settings` (default quotas) |
 | Profile `/people/:id` | `GET /employees/:id`, `PATCH /employees/:id` (details, terminal user id, **new** last working date), `PUT /employees/:id/quota` (year's CL/PL), `POST /employees/:id/salary`, `POST /employees/:id/invite`, `POST /employees/:id/status`, **new** `GET /employees/:id/ledger`, `POST /employees/:id/leave-adjustments`, `GET /employees/:id/badges` |

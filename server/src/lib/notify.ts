@@ -9,9 +9,14 @@ export interface NotifyInput {
   link: string;
   /** Extra lines for the email. The email always carries `text` and the link. */
   emailBody?: string;
-  /** A leave request this is about. The bell offers Approve and Reject while it is still pending. */
-  requestId?: string;
+  /**
+   * The request this asks the reader to decide. The bell shows what became of it, and the notification
+   * stops counting as unread once the request is decided or withdrawn. For leave, the bell also offers
+   * Approve and Reject while it is pending.
+   */
+  request?: { id: string; kind: RequestKind };
 }
+export type RequestKind = 'leave' | 'correction' | 'wfh';
 
 /** One in-app notification and one email to the same person. */
 export async function notify(db: Db, userId: string | null | undefined, n: NotifyInput): Promise<void> {
@@ -19,8 +24,16 @@ export async function notify(db: Db, userId: string | null | undefined, n: Notif
   const user = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
   if (!user) return;
   // The time comes from the database, so notifications written in the same request keep their order in the bell.
-  await db.notification.create({ data: { userId, type: n.type, payload: { text: n.text, link: n.link, ...(n.requestId ? { requestId: n.requestId } : {}) } } });
+  await db.notification.create({ data: { userId, type: n.type, payload: { text: n.text, link: n.link, ...(n.request ? { requestId: n.request.id, requestKind: n.request.kind } : {}) } } });
   await queueEmail(db, user.email, n.text, [n.text, n.emailBody, `Open: ${appLink(n.link)}`].filter(Boolean).join('\n\n'));
+}
+
+/**
+ * A request is waiting for a decision again (a decision was undone, or the employee brought back a
+ * request they had withdrawn): the notifications that asked for the decision are unread again.
+ */
+export async function reopenRequestNotifications(db: Db, requestId: string): Promise<void> {
+  await db.notification.updateMany({ where: { readAt: { not: null }, payload: { path: ['requestId'], equals: requestId } }, data: { readAt: null } });
 }
 
 /** The user ids of all admins. */
