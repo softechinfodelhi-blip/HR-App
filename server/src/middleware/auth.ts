@@ -18,8 +18,17 @@ declare module 'express-serve-static-core' {
 }
 
 export const SESSION_COOKIE = 'sid';
-const IDLE_MS = 12 * 3600 * 1000; // signed out after 12 hours without a request
-const MAX_MS = 7 * 24 * 3600 * 1000; // and after 7 days in any case
+const HOUR = 3600 * 1000; const DAY = 24 * HOUR;
+/**
+ * How long someone stays signed in: `idle` without a request, and `max` in any case.
+ * An employee sees only their own record, mostly on their own phone, so theirs is long: without it the app
+ * asked for the password every morning. The admin and office heads see salaries and decide requests, so theirs is short.
+ */
+const LIMITS = {
+  employee: { idle: 7 * DAY, max: 30 * DAY },
+  manager: { idle: 12 * HOUR, max: 7 * DAY },
+};
+const limitsFor = (role: string) => (role === 'employee' ? LIMITS.employee : LIMITS.manager);
 
 /**
  * Signed-in people seen in the last minute, by session token hash, so a request does not start with three
@@ -46,11 +55,12 @@ function cookieOptions() {
   return { httpOnly: true, secure: isProd, sameSite: 'lax' as const, path: '/' };
 }
 
-export async function startSession(res: Response, userId: string): Promise<void> {
+export async function startSession(res: Response, user: { id: string; role: string }): Promise<void> {
   const token = newToken();
   const t = now();
-  await prisma.session.create({ data: { tokenHash: hashSession(token), userId, expiresAt: new Date(t.getTime() + MAX_MS), lastUsedAt: t } });
-  res.cookie(SESSION_COOKIE, token, { ...cookieOptions(), maxAge: MAX_MS });
+  const { max } = limitsFor(user.role);
+  await prisma.session.create({ data: { tokenHash: hashSession(token), userId: user.id, expiresAt: new Date(t.getTime() + max), createdAt: t, lastUsedAt: t } });
+  res.cookie(SESSION_COOKIE, token, { ...cookieOptions(), maxAge: max });
 }
 
 export async function endSession(req: Request, res: Response): Promise<void> {
@@ -66,7 +76,7 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
   const hash = hashSession(token);
   const t = now();
   const hit = cachingOn() ? seen.get(hash) : undefined;
-  // Within the minute the person is plainly not idle. The 7 day limit is checked here too.
+  // Within the minute the person is plainly not idle. The limit in any case is checked here too.
   if (hit && hit.expiresAt > t.getTime() && t.getTime() >= hit.at && t.getTime() - hit.at < SEEN_MS) { req.actor = hit.actor; return next(); }
   seen.delete(hash);
   const s = await prisma.session.findUnique({
@@ -74,11 +84,15 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
     include: { user: { include: { employee: true } } },
   });
   if (!s) return next();
-  if (s.expiresAt <= t || t.getTime() - s.lastUsedAt.getTime() > IDLE_MS) {
+  const u = s.user;
+  // The limits are those of the role held now. Someone who signed in as an employee and was then made an
+  // office head is held to the manager's limits from that moment, counted from when they signed in.
+  const limits = limitsFor(u.role);
+  const end = Math.min(s.expiresAt.getTime(), s.createdAt.getTime() + limits.max);
+  if (end <= t.getTime() || t.getTime() - s.lastUsedAt.getTime() > limits.idle) {
     await prisma.session.deleteMany({ where: { id: s.id } });
     return next();
   }
-  const u = s.user;
   // A switched-off account loses access at once, even with a valid cookie.
   if (u.employee && u.employee.status === 'inactive') return next();
   if (u.role !== 'admin' && !u.employee) return next();
@@ -91,7 +105,7 @@ export async function loadSession(req: Request, _res: Response, next: NextFuncti
   };
   if (cachingOn()) {
     if (seen.size > 5000) seen.clear();
-    seen.set(hash, { actor: req.actor, expiresAt: s.expiresAt.getTime(), at: t.getTime() });
+    seen.set(hash, { actor: req.actor, expiresAt: end, at: t.getTime() });
   }
   next();
 }

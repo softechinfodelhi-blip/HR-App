@@ -538,7 +538,9 @@ changed; settings changed. The log is append only. Heads see their office's rows
 
 - Passwords: argon2id. Minimum 8 characters.
 - Session: random 32 byte id in an `httpOnly`, `Secure`, `SameSite=Lax` cookie, stored in
-  `sessions`, 12 hour sliding expiry. Because the cookie is `SameSite=Lax` and every write is a
+  `sessions`. An employee is signed out after 7 days without a request and after 30 days in any
+  case; the admin and office heads after 12 hours without a request and after 7 days. The limits are
+  those of the role held at the time of each request. Because the cookie is `SameSite=Lax` and every write is a
   JSON `POST/PUT/PATCH/DELETE`, also require the `Content-Type: application/json` header and
   check the `Origin` header on writes.
 - Invite: a random token emailed as `/invite/<token>`, stored hashed, valid 7 days, single use.
