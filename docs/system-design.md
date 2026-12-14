@@ -504,8 +504,15 @@ the checklist again.
 ## 9. Notifications and email
 
 Every event writes a row in `notifications` (the bell in the app polls `GET /notifications`
-every 15 seconds) and a row in `email_outbox`. A worker sends the outbox through an email API
+every 10 seconds) and a row in `email_outbox`. A worker sends the outbox through an email API
 (Resend, Postmark or SES) with retries. Never send email inside the request.
+
+The bell's count is the server's count of unread rows. A notification that asked for a decision
+(a leave, correction or work from home request, or an escalation) carries the request's id. It
+counts as read as soon as that request is decided or withdrawn, by anyone and on any screen, and
+as unread again if the decision is undone. Opening one notification marks that one as read.
+When the bell's list changes, the app fetches the screen under it again, so a person who is
+told "approved" never sees "pending" below it.
 
 | Event | Who is told |
 | --- | --- |

@@ -60,8 +60,8 @@ export interface Holiday { id: string; date: Ymd; name: string; officeIds: strin
 export interface HolidayRow extends Holiday { offices: string; canEdit: boolean; }
 export interface Notification {
   id: string; userId: string; type?: string; text: string; at: LocalDateTime; read: boolean; link: string;
-  /** The leave request this is about. `canAct`: it is pending and the reader may approve or reject it. */
-  request?: { id: string; status: RequestStatus; canAct: boolean };
+  /** The request this asked the reader to decide, and where it stands now. `canAct`: it is leave, still pending, and the reader may approve or reject it here. */
+  request?: { id: string; kind: RequestKind; status: RequestStatus; canAct: boolean };
 }
 export interface AuditEntry { id: string; at: LocalDateTime; actorId: string | null; actorName: string; officeId: string | null; action: string; detail: string; entity?: string; old?: unknown; new?: unknown; }
 export interface SessionUser {

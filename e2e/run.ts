@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
-import puppeteer, { type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { dataDir, DEV_DB, devDbUrl, startPostgres } from '../server/scripts/dev-db';
 import { isWeeklyOff } from '../server/src/services/calendar';
 
@@ -80,6 +80,11 @@ async function signOut(page: Page) {
   await click(page, 'Sign out');
   await see(page, 'Use your work email.');
 }
+/** Waits until the bell's badge shows this many unread, without opening the bell. */
+async function bell(page: Page, unread: number, timeout = 25000) {
+  try { await page.waitForSelector(`button[aria-label="Notifications, ${unread} unread"]`, { timeout }); }
+  catch { throw new Error(`Expected the bell to show ${unread} unread. It says: ${await page.evaluate(() => document.querySelector('button[aria-label^="Notifications"]')?.getAttribute('aria-label'))}`); }
+}
 /** Calls the API from inside the page, with the signed-in person's cookie. */
 const apiGet = <T>(page: Page, url: string) => page.evaluate(async u => (await fetch(u)).json(), url) as Promise<T>;
 
@@ -108,7 +113,7 @@ async function sendNovember(prisma: PrismaClient) {
 }
 
 // ---------- the three flows ----------
-async function flow1(page: Page) {
+async function flow1(page: Page, browser: Browser, watch: (p: Page) => Promise<void>) {
   log('\n1. An employee applies for leave and the office head approves it');
   await signIn(page, 'priya.nair@sbm.example');
   await see(page, 'Leave balance');
@@ -124,22 +129,54 @@ async function flow1(page: Page) {
   await see(page, 'Pending');
   await signOut(page);
 
+  // Priya keeps My leave open in a window of her own while the head decides in his. She never reloads it.
+  const hers = await (await browser.createBrowserContext()).newPage();
+  await watch(hers);
+  await signIn(hers, 'priya.nair@sbm.example');
+  await hers.goto(`${BASE}/me/leave`, { waitUntil: 'networkidle0' });
+  await see(hers, 'Pending');
+  await bell(hers, 0);
+
   await signIn(page, 'vikram.singh@sbm.example');
   await see(page, 'Waiting for you');
   await see(page, 'Priya Nair');
   await see(page, 'Family function in Kochi');
+  await bell(page, 1);
+  check(true, 'the head\'s bell counts the request as 1 unread');
   await snap(page, 'flow1-head-home-queue');
   await click(page, 'Approve');
   await see(page, 'Approved: Priya Nair');   // the toast
   check(true, 'the head approved it with one click and the toast offers Undo');
+  await bell(page, 0);
+  check(true, 'the head\'s bell drops to 0 once the request is decided, without opening it');
   await snap(page, 'flow1-approved-toast');
-  await click(page, 'Undo');
+  await click(page, 'Undo');   // straight away: the toast only stays a few seconds
   await see(page, 'Family function in Kochi');
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Approve'), { timeout: 10000 });
   check(true, 'Undo put the request back to pending');
+  await bell(page, 1);
+  check(true, 'the head\'s bell counts it again after Undo');
+  await bell(hers, 2);   // approved, then taken back
+  await see(hers, 'Pending');
   await click(page, 'Approve');
   await see(page, 'Approved: Priya Nair');
   await gone(page, 'Family function in Kochi');
+  await bell(page, 0);
+  await see(hers, 'Approved by Vikram Singh', 25000);
+  await bell(hers, 3);
+  check(true, 'Priya\'s open My leave screen turned from Pending to Approved by itself, with 3 unread in her bell');
+  // Opening one notification marks that one as read. The other two stay unread until she reads them.
+  await hers.click('button[aria-label^="Notifications"]');
+  await see(hers, 'Your CL for Wed 2 Dec was approved');
+  await snap(hers, 'flow1-employee-bell');
+  await click(hers, 'Your CL for Wed 2 Dec was approved');
+  await bell(hers, 2);
+  check(true, 'opening one notification leaves the other two unread');
+  await hers.click('button[aria-label^="Notifications"]');
+  await click(hers, 'Mark all read');
+  await bell(hers, 0);
+  check(true, 'Mark all read clears the count');
+  await hers.browserContext().close();
   const decided = await apiGet<{ items: { status: string; employeeName: string; decidedByName: string }[] }>(page, '/api/requests?kind=leave&status=decided');
   check(decided.items.some(r => r.employeeName === 'Priya Nair' && r.status === 'approved' && r.decidedByName === 'Vikram Singh'), 'the server has the leave as approved by Vikram Singh');
   await signOut(page);
@@ -361,13 +398,16 @@ async function main() {
 
     const browser = await puppeteer.launch({ executablePath: chrome, headless: true, defaultViewport: { width: 1280, height: 900 }, args: ['--no-first-run', '--disable-extensions'] });
     const page = await browser.newPage();
-    // tsx wraps named functions with a helper that only exists in Node. Give the page a no-op version.
-    await page.evaluateOnNewDocument('window.__name = f => f');
+    // tsx wraps named functions with a helper that only exists in Node. `watch` gives each page a no-op version.
     const problems: string[] = [];
-    page.on('pageerror', e => problems.push(`page error: ${(e as Error).message}`));
-    page.on('console', m => { if (m.type() === 'error' && !/401|403|404|409|410|422/.test(m.text())) problems.push(`console: ${m.text()}`); });
+    const watch = async (p: Page) => {
+      await p.evaluateOnNewDocument('window.__name = f => f');
+      p.on('pageerror', e => problems.push(`page error: ${(e as Error).message}`));
+      p.on('console', m => { if (m.type() === 'error' && !/401|403|404|409|410|422/.test(m.text())) problems.push(`console: ${m.text()}`); });
+    };
+    await watch(page);
     try {
-      await flow1(page); await flow2(page); await flow3(page); await tour(page);
+      await flow1(page, browser, watch); await flow2(page); await flow3(page); await tour(page);
     } catch (e) {
       await page.screenshot({ path: path.join(SHOTS, 'failure.png') as `${string}.png` }).catch(() => {});
       throw e;

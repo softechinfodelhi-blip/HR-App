@@ -1,7 +1,7 @@
 // TanStack Query hooks: one per read. Each returns the small `Query` shape the screens' <Load> expects,
 // so loading, empty and error states come straight from the real request.
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Month, RequestKind, RequestRow, RequestStatus, Ymd } from '../types';
 import { api } from './index';
 import { qs } from './http';
@@ -61,7 +61,23 @@ export const useMyHome = (enabled = true) => useQ(['my-home'], () => api.myHome(
 export const useMyMonth = (month: Month) => useQ(['my-month', month], () => api.myMonth(month), { pollMs: 60_000 });
 
 // ----- shell -----
-export const useNotifications = (userId: string) => useQ(['notifications', userId], () => api.notifications(), { pollMs: 15_000 });
+/**
+ * The bell. It also keeps the rest of the screen in step with it: when a notification arrives, or a request
+ * in the list is decided, whatever is on screen is fetched again. So nobody reads "approved" in the bell
+ * above a list that still says "pending".
+ */
+export function useNotifications(userId: string) {
+  const qc = useQueryClient();
+  const q = useQ(['notifications', userId], () => api.notifications(), { pollMs: 10_000 });
+  const mark = q.data ? q.data.items.map(n => `${n.id}:${n.request?.status ?? ''}`).join('|') : null;
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (mark === null) return;
+    if (last.current !== null && last.current !== mark) void qc.invalidateQueries({ predicate: x => x.queryKey[0] !== 'notifications' });
+    last.current = mark;
+  }, [mark, qc]);
+  return q;
+}
 export const useAudit = (scope: string, search: string) => useQ(['audit', scope, search], () => api.audit({ scope, search }));
 export const useInvite = (token: string, kind: 'invite' | 'reset') =>
   useQ([kind, token], async () => (kind === 'invite' ? api.invite(token) : { ...(await api.resetInfo(token)), officeName: '' }));
