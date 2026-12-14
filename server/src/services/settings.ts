@@ -1,4 +1,5 @@
 import type { Db } from '../db';
+import { cacheable, cached } from '../lib/cache';
 
 export interface Settings {
   companyName: string;
@@ -22,7 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export async function getSettings(db: Db): Promise<Settings> {
-  const rows = await db.setting.findMany();
+  const rows = await (cacheable(db) ? cached('settings', () => db.setting.findMany()) : db.setting.findMany());
   const out = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
   for (const r of rows) if (r.key in DEFAULT_SETTINGS) out[r.key] = r.value;
   return out as unknown as Settings;

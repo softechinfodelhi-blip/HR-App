@@ -1,6 +1,7 @@
 // Scheduled jobs. All times are Asia/Kolkata.
 import cron from 'node-cron';
 import { prisma } from './db';
+import { clearCaches } from './lib/cache';
 import { sendQueuedEmails } from './lib/mail';
 import { monthOf, now, today } from './lib/time';
 import { alertSilentTerminals, finalizeDay } from './services/attendance';
@@ -44,6 +45,7 @@ export function startJobs(): void {
     const n = await finalizeDay(prisma, date);
     const silent = await alertSilentTerminals(prisma);
     const badges = await refreshGamification(prisma); // best streaks and newly earned badges
+    clearCaches(); // the day is closed and streaks have moved: nothing kept in memory describes it any more
     console.log(`[job] nightly: ${date} finalized for ${n} people, ${silent} silent terminal alert(s), ${badges} badge(s)`);
   }), { timezone: TZ });
 }

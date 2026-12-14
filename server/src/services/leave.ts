@@ -4,7 +4,7 @@ import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { adminUserIds, notify } from '../lib/notify';
 import { addMonths, dateRange, dbDate, fmtDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthDays, monthOf, now, round2, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
-import { recomputeDay } from './attendance';
+import { recomputeDates } from './attendance';
 import { loadCalendar, loadCalendars, workingDates, workingDaysElapsed } from './calendar';
 import type { HalfDay, LeaveType } from './day-rules';
 import { assertOpen, isLocked } from './locks';
@@ -121,11 +121,7 @@ export function leaveRow(l: LeaveFull, actor: Actor, names: Map<string, string>)
 
 // ---------- deciding ----------
 type Changed = { officeId: string; employeeId: string; date: Ymd } | null;
-async function recomputeLeaveDays(db: Db, l: LeaveFull): Promise<Changed> {
-  let last: Changed = null;
-  for (const d of datesOf(l)) last = (await recomputeDay(db, l.employeeId, d)) ?? last;
-  return last;
-}
+const recomputeLeaveDays = (db: Db, l: LeaveFull): Promise<Changed> => recomputeDates(db, [l.employeeId], datesOf(l));
 /** Approval takes the days out of the balance. The balance can never go below zero. */
 async function charge(db: Db, l: LeaveFull, byUserId: string) {
   if (l.type === 'UNPAID') return;

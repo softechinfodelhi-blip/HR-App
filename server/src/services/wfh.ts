@@ -5,7 +5,7 @@ import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { notify } from '../lib/notify';
 import { dateRange, dbDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthOf, now, ymdFromDb, type Ymd } from '../lib/time';
-import { recomputeDay } from './attendance';
+import { recomputeDates } from './attendance';
 import { loadCalendar, workingDates } from './calendar';
 import { assertOpen, isLocked } from './locks';
 import { type Actor, canManage } from './permissions';
@@ -59,11 +59,7 @@ export function wfhRow(w: WfhFull, actor: Actor, names: Map<string, string>): Re
   };
 }
 
-async function recomputeDays(db: Db, w: WfhFull): Promise<Changed> {
-  let last: Changed = null;
-  for (const d of datesOf(w)) last = (await recomputeDay(db, w.employeeId, d)) ?? last;
-  return last;
-}
+const recomputeDays = (db: Db, w: WfhFull): Promise<Changed> => recomputeDates(db, [w.employeeId], datesOf(w));
 
 /** An employee (or a head, for themselves) asks to work from home. */
 export async function requestWfh(db: Db, actor: Actor, input: WfhInput): Promise<WfhFull> {

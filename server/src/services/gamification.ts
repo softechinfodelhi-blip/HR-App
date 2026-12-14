@@ -2,10 +2,12 @@
 // Streaks and badges belong to one person: they are shown to that employee, their office head and the admin.
 // Nothing here ever ranks individuals against each other. Only offices are compared.
 import type { Db } from '../db';
-import { isTest } from '../env';
+import { cacheable, cached, forget } from '../lib/cache';
+import { subscribe } from '../lib/live';
 import { addMonths, dbDate, fmtMonth, monthDays, monthOf, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
 import { computeDays, computeMonth, employedWhere, empSelect, type Emp } from './attendance';
 import type { DayResult } from './day-rules';
+import { allOffices, officesById } from './reference';
 
 export const STREAK_BADGES = [10, 25, 50, 100] as const;
 /** How far back streaks are counted from. Long enough for the 100 day badge with room to spare. */
@@ -77,8 +79,17 @@ function badgeList(current: number, best: number, stored: { kind: string; ref: s
   return out;
 }
 
-/** One person's streak and badges, computed now. Reads only. */
+// A punch or a recomputed day can move that person's streak: their kept figure is dropped at once.
+subscribe(ev => { if ((ev.type === 'punch' || ev.type === 'day') && typeof ev.data.employeeId === 'string') forget(`streak|${ev.data.employeeId}|`); });
+
+/**
+ * One person's streak and badges. Reads only. Working it out means going through 13 months of their attendance,
+ * so it is kept for a few minutes: until they punch, one of their days changes, or anything is changed in the app.
+ */
 export async function gamificationFor(db: Db, e: Emp & { bestStreak: number }): Promise<Gamification> {
+  return cacheable(db) ? cached(`streak|${e.id}|${today()}`, () => gamificationNow(db, e)) : gamificationNow(db, e);
+}
+async function gamificationNow(db: Db, e: Emp & { bestStreak: number }): Promise<Gamification> {
   const t = today();
   const days = (await computeDays(db, [e], windowStart(e, t), t)).get(e.id)!;
   const s = streakOf(days);
@@ -118,20 +129,20 @@ export async function refreshGamification(db: Db): Promise<number> {
 // ---------- offices ----------
 export interface OfficeRate { officeId: string; month: Month; expected: number; onTime: number; rate: number | null; }
 
-const cache = new Map<string, { at: number; value: OfficeRate }>();
-const CACHE_MS = 60_000;
-
 /**
  * Share of expected check-ins that were on time, for one office and month, to date.
  * Expected: every finished working day of every person, except full-day leave and work from home. On time: checked in by the office start time, plus its grace time.
  * Today counts for someone once they have punched in.
  * A flexible office has no start time, so it has no rate (null) and never competes for office of the month.
+ *
+ * It takes a whole month of everyone's punches to work out and moves by a fraction of a percent in a day,
+ * so it is kept for a few minutes rather than worked out every time a board refreshes.
  */
 export async function officeOnTimeRate(db: Db, officeId: string, month: Month): Promise<OfficeRate> {
-  const key = `${officeId}|${month}|${today()}`;
-  const hit = cache.get(key);
-  if (!isTest && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
-  const office = await db.office.findUnique({ where: { id: officeId }, select: { attendanceMode: true } });
+  return cacheable(db) ? cached(`rate|${officeId}|${month}|${today()}`, () => onTimeRateNow(db, officeId, month)) : onTimeRateNow(db, officeId, month);
+}
+async function onTimeRateNow(db: Db, officeId: string, month: Month): Promise<OfficeRate> {
+  const [office] = await officesById(db, [officeId]);
   if (office?.attendanceMode === 'flexible') return { officeId, month, expected: 0, onTime: 0, rate: null };
   const d = monthDays(month);
   const emps = await db.employee.findMany({ where: { officeId, ...employedWhere(d[0], d[d.length - 1]) }, select: empSelect });
@@ -144,14 +155,12 @@ export async function officeOnTimeRate(db: Db, officeId: string, month: Month): 
     expected++;
     if (day.inTime && !day.late) onTime++;
   }
-  const value = { officeId, month, expected, onTime, rate: expected ? Math.round((onTime / expected) * 100) : null };
-  cache.set(key, { at: Date.now(), value });
-  return value;
+  return { officeId, month, expected, onTime, rate: expected ? Math.round((onTime / expected) * 100) : null };
 }
 
 /** The office with the highest on-time rate in a month. Null when no office has any attendance in it. */
 export async function officeOfTheMonth(db: Db, month: Month): Promise<{ officeId: string; rate: number } | null> {
-  const offices = await db.office.findMany({ orderBy: { number: 'asc' }, select: { id: true } });
+  const offices = await allOffices(db);
   let best: { officeId: string; rate: number } | null = null;
   for (const o of offices) {
     const r = await officeOnTimeRate(db, o.id, month);

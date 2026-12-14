@@ -13,6 +13,7 @@ import {
   applyLeave, balancesOf, cancelApprovedLeave, cancelLeave, decideLeave, leaveInclude, leaveRow, previewLeave, reverseLeave, undoLeave, type LeaveFull,
 } from '../services/leave';
 import type { Actor } from '../services/permissions';
+import { allOffices } from '../services/reference';
 import {
   cancelCorrection, correctionInclude, correctionRow, decideCorrection, requestClientVisit, requestCorrection, reverseCorrection, undoCorrection, userNames,
   type CorrectionFull, type RequestRow,
@@ -58,7 +59,7 @@ export async function requestRows(db: Db, actor: Actor, f: RequestFilter): Promi
  */
 export async function queueFor(db: Db, actor: Actor, officeId?: string): Promise<RequestRow[]> {
   const rows = await requestRows(db, actor, { officeId, status: 'pending' });
-  const noHead = new Set((await db.office.findMany({ where: { headEmployeeId: null }, select: { id: true } })).map(o => o.id));
+  const noHead = new Set((await allOffices(db)).filter(o => !o.headEmployeeId).map(o => o.id));
   return sortRows(rows.filter(r => r.canAct && !r.direct && (actor.role === 'head' || r.fromHead || r.escalated || noHead.has(r.officeId))));
 }
 

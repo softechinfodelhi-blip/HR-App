@@ -6,14 +6,14 @@ import { fail } from '../lib/errors';
 import { addMonths, fmtDate, fmtMonth, hhmmOf, isValidYmd, istToUtc, localDateTime, monthDays, monthOf, now, thisMonth, today, ymdFromDb, addDays, type Month, type Ymd } from '../lib/time';
 import { pageOf, parse, skipTake, zListQuery, zMonth, zUuid } from '../lib/validate';
 import { actorOf, officeScope, requireAdmin, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
-import { computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, timingsOf, timingsSelect, toView } from '../services/attendance';
+import { computeDays, computeMonth, countDays, employedWhere, empSelect, officeNameMap, timingsOf, toView } from '../services/attendance';
 import { dayKind, loadCalendar } from '../services/calendar';
 import { terminalStatuses } from '../services/devices';
 import { employeeRow, loadEmployee } from '../services/employees';
 import { gamificationFor, officeOfTheMonth, officeOnTimeRate } from '../services/gamification';
 import { balancesOf } from '../services/leave';
-import { isLocked } from '../services/locks';
 import { assertCanView, resolveOfficeScope } from '../services/permissions';
+import { lockedRuns, officesById } from '../services/reference';
 import { queueFor, requestRows } from './requests';
 
 /** Office on-time figures for the board and the stats endpoint. `best` marks the office of the month (last full month). */
@@ -205,14 +205,15 @@ export function insightRoutes(): Router {
       officeNameMap(prisma), computeDays(prisma, [e], first, last), gamificationFor(prisma, e), balancesOf(prisma, e.id),
       requestRows(prisma, a, { employeeId: e.id, status: 'pending' }), loadCalendar(prisma, e.officeId, date, `${Number(date.slice(0, 4)) + 1}-12-31`),
       prisma.payrollItem.findFirst({ where: { employeeId: e.id, run: { status: 'locked' } }, include: { run: { select: { month: true } } }, orderBy: { run: { month: 'desc' } } }),
-      prisma.office.findUniqueOrThrow({ where: { id: e.officeId }, select: timingsSelect }),
+      officesById(prisma, [e.officeId]).then(o => o[0] ?? fail(404, 'Office was not found.')),
     ]);
     const days = span.get(e.id)!;
     const thisMonthDays = days.filter(d => monthOf(d.date) === month);
     const todayDay = days.find(d => d.date === date)!;
     const kind = dayKind(date, cal);
     const pendingFix = new Set(requests.filter(x => x.kind === 'correction').flatMap(x => x.dates));
-    const locked = { [prev]: await isLocked(prisma, e.officeId, prev), [month]: await isLocked(prisma, e.officeId, month) };
+    const runs = await lockedRuns(prisma, [e.officeId], [prev, month]);
+    const locked: Record<string, boolean> = { [prev]: runs.some(x => x.month === prev), [month]: runs.some(x => x.month === month) };
     const next = [...cal.holidays.entries()].filter(([d]) => d >= date && dayKind(d, cal).kind === 'holiday').sort((x, y) => x[0].localeCompare(y[0]))[0];
     const t = countDays(thisMonthDays, date);
     res.json({

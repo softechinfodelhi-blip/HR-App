@@ -563,6 +563,26 @@ changed; settings changed. The log is append only. Heads see their office's rows
 - Lists are small (50 people), so there is no pagination except `GET /audit`, which returns the
   latest 200 rows and takes `before=<id>` for older ones.
 
+### What is kept in memory
+
+Every statement is a round trip to the database, so what every screen reads and almost nothing
+changes is kept in the server's memory for up to five minutes (`lib/cache.ts`):
+
+- the signed-in person behind a session cookie, for one minute
+- offices, holidays, calendar overrides, settings and which months are locked
+- each office's on-time rate for a month, and each person's streak and badges
+
+Three rules keep it honest. Only reads through the plain client are answered from memory: inside a
+transaction, which every write is, the database is asked. Every mutation writes an audit entry, and
+writing one clears all of it once the request has finished, so a change made in the app (a holiday,
+a new head, an account switched off) is seen on the very next request. Checks before a write
+(`isLocked`, `assertOpen`) never use it. What is left is at most five minutes old: a row edited
+straight in the database, and the monthly on-time rate after a punch. A person's streak is dropped
+the moment one of their days changes.
+
+This relies on one server process. With more than one, each would keep its own copy and a change
+made through one would reach the others only after the time limit.
+
 ## 13. Payslip PDF
 
 `GET /payslips/{employeeId}/{month}/pdf` returns `application/pdf`. Render the same layout as
