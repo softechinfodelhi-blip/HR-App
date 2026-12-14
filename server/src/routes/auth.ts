@@ -59,7 +59,7 @@ export function authRoutes(limiter: RequestHandler, loginByEmail: RequestHandler
     if (!u || !ok) fail(401, 'Email or password is not right.');
     if (u.employee?.status === 'inactive') fail(403, 'This account is switched off. Ask your office head.');
     await prisma.user.update({ where: { id: u.id }, data: { lastLoginAt: now() } });
-    await startSession(res, u.id);
+    await startSession(res, u);
     res.json(await sessionUser(prisma, u.id));
   });
 
@@ -84,7 +84,7 @@ export function authRoutes(limiter: RequestHandler, loginByEmail: RequestHandler
       if (u.employee) await tx.employee.update({ where: { id: u.employee.id }, data: { status: 'active' } });
       await audit(tx, selfActor(u), { action: 'Password set from invite', entity: 'user', entityId: u.id, officeId: u.employee?.officeId, detail: u.employee ? `${u.employee.name} (${u.employee.code})` : u.email, old: { status: 'invited' }, new: { status: 'active' } });
     });
-    await startSession(res, u.id);
+    await startSession(res, u);
     res.json(await sessionUser(prisma, u.id));
   });
 
@@ -116,7 +116,7 @@ export function authRoutes(limiter: RequestHandler, loginByEmail: RequestHandler
       await tx.session.deleteMany({ where: { userId: u.id } }); // sign out everywhere
       await audit(tx, selfActor(u), { action: 'Password reset', entity: 'user', entityId: u.id, officeId: u.employee?.officeId, detail: u.employee ? `${u.employee.name} (${u.employee.code})` : u.email });
     });
-    await startSession(res, u.id);
+    await startSession(res, u);
     res.json(await sessionUser(prisma, u.id));
   });
 

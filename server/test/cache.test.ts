@@ -91,12 +91,16 @@ describe('signed-in people', () => {
     expect((await laptop.get('/api/auth/me')).status).toBe(401);
   });
 
-  it('are still signed out after 12 idle hours', async () => {
+  it('are still signed out when idle for too long: a head after 12 hours, an employee after 7 days', async () => {
+    const head = await signIn(w.head1.email);
     const priya = await signIn(w.priya.email);
-    expect((await priya.get('/api/auth/me')).status).toBe(200);
     later(11 * 3600_000);
+    expect((await head.get('/api/auth/me')).status).toBe(200);
     expect((await priya.get('/api/auth/me')).status).toBe(200);
     later(24 * 3600_000); // 13 hours after the last request
+    expect((await head.get('/api/auth/me')).status).toBe(401);
+    expect((await priya.get('/api/auth/me')).status).toBe(200);
+    later(24 * 3600_000 + 7 * 24 * 3600_000 + 3600_000);
     expect((await priya.get('/api/auth/me')).status).toBe(401);
   });
 });

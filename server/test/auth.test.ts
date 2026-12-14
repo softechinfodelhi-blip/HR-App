@@ -54,11 +54,54 @@ describe('sign in', () => {
     expect((await anon().post('/api/auth/login').send({ email: w.priya.email, password: PASSWORD })).status).toBe(403);
   });
 
-  it('ends a session after 12 idle hours', async () => {
+  const HOUR = 3600 * 1000; const DAY = 24 * HOUR;
+  it('ends a manager\'s session after 12 idle hours, and after 7 days in any case', async () => {
     const w = await world();
-    const agent = await signIn(w.priya.email);
-    setNow(new Date(Date.now() + 13 * 3600 * 1000));
-    expect((await agent.get('/api/auth/me')).status).toBe(401);
+    const start = Date.now();
+    for (const who of [w.head1, w.admin]) {
+      setNow(new Date(start));
+      const idle = await signIn(who.email);
+      setNow(new Date(start + 11 * HOUR));
+      expect((await idle.get('/api/auth/me')).status).toBe(200);
+      setNow(new Date(start + 24 * HOUR)); // 13 hours after that request
+      expect((await idle.get('/api/auth/me')).status).toBe(401);
+
+      setNow(new Date(start));
+      const busy = await signIn(who.email);
+      for (let h = 10; h < 7 * 24; h += 10) { setNow(new Date(start + h * HOUR)); expect((await busy.get('/api/auth/me')).status).toBe(200); } // never idle for long
+      setNow(new Date(start + 7 * DAY + HOUR));
+      expect((await busy.get('/api/auth/me')).status).toBe(401);
+    }
+  });
+
+  it('keeps an employee signed in over a weekend: out after 7 idle days, and after 30 days in any case', async () => {
+    const w = await world();
+    const start = Date.now();
+    const idle = await signIn(w.priya.email);
+    setNow(new Date(start + 15 * HOUR)); // closed in the evening, opened the next morning
+    expect((await idle.get('/api/auth/me')).status).toBe(200);
+    setNow(new Date(start + 15 * HOUR + 6 * DAY)); // back from a week away
+    expect((await idle.get('/api/auth/me')).status).toBe(200);
+    setNow(new Date(start + 15 * HOUR + 6 * DAY + 7 * DAY + HOUR));
+    expect((await idle.get('/api/auth/me')).status).toBe(401);
+
+    setNow(new Date(start));
+    const daily = await signIn(w.priya.email);
+    for (let d = 1; d < 30; d += 3) { setNow(new Date(start + d * DAY)); expect((await daily.get('/api/auth/me')).status).toBe(200); }
+    setNow(new Date(start + 30 * DAY + HOUR));
+    expect((await daily.get('/api/auth/me')).status).toBe(401);
+  });
+
+  it('holds someone made an office head to the manager\'s limits, on the session they already had', async () => {
+    const w = await world();
+    const start = Date.now();
+    const priya = await signIn(w.priya.email); // signs in as an employee: 30 days
+    const admin = await signIn(w.admin.email);
+    expect((await admin.put(`/api/offices/${w.o1.id}/head`).send({ employeeId: w.priya.id })).status).toBe(204);
+    setNow(new Date(start + 11 * HOUR));
+    expect((await priya.get('/api/requests/queue')).status).toBe(200); // a head now, on the same session
+    setNow(new Date(start + 24 * HOUR)); // 13 idle hours
+    expect((await priya.get('/api/auth/me')).status).toBe(401);
   });
 
   it('answers 401 without a session and 422 for a bad body', async () => {
