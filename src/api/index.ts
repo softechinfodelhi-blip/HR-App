@@ -61,6 +61,8 @@ export const api = {
   resendInvite: (id: string) => http<{ inviteToken: string | null }>('POST', `/employees/${id}/invite`),
   /** Switching off needs the last working date. Sending `lastWorkingDate` saves it with the change (null clears it). */
   setEmployeeStatus: (id: string, status: 'active' | 'inactive', lastWorkingDate?: Ymd | null) => http<void>('POST', `/employees/${id}/status`, { status, lastWorkingDate }),
+  /** Admin only. "Attendance and payroll" on or off. */
+  setTracked: (id: string, tracked: boolean) => http<void>('POST', `/employees/${id}/tracking`, { tracked }),
   ledger: (id: string) => get<Page<LedgerEntry> & { balances: Balances }>(`/employees/${id}/ledger`, { pageSize: 100 }),
   adjustBalance: (id: string, input: { type: 'CL' | 'PL'; days: number; note: string }) => http<void>('POST', `/employees/${id}/leave-adjustments`, input),
 

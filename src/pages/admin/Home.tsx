@@ -17,7 +17,7 @@ export default function Home() {
   const { scope, label } = useScope();
   const board = useToday(scope);
   const queue = useQueue(scope);
-  const mine = useMyHome(user!.role === 'head'); // a head is also an employee
+  const mine = useMyHome(user!.role === 'head' && user!.tracked !== false); // a head is also an employee, unless attendance is off for them
   useLiveBoard(scope); // punches refresh the board the moment the server stores them
   const [list, setList] = useState<ListKey | null>(null);
   const [day, setDay] = useState<{ employeeId: string; date: string } | null>(null);

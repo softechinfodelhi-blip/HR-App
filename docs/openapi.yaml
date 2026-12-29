@@ -160,6 +160,14 @@ paths:
       operationId: setEmployeeStatus
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, inactive] }, lastWorkingDate: { type: string, format: date, nullable: true, description: 'Saved with the status change. Switching off needs a last working date, sent here or already on the record.' } } } } } }
       responses: { '204': { description: 'Saved' }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
+  /employees/{id}/tracking:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      tags: [People]
+      operationId: setTracked
+      description: 'Admin only. "Attendance and payroll" on or off. Off: not in attendance, leave credits or payroll. The person still signs in, keeps their role and decides requests. Nothing is deleted.'
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [tracked], properties: { tracked: { type: boolean } } } } } }
+      responses: { '204': { description: 'Saved' }, '403': { $ref: '#/components/responses/Error' } }
 
   /attendance/today:
     get:
@@ -421,7 +429,7 @@ components:
     DayStatus: { type: string, enum: [present, half_late, half_short, missing, absent, leave, 'off', holiday, not_in, working, future, not_joined] }
     SessionUser:
       type: object
-      properties: { id: { type: string }, name: { type: string }, email: { type: string }, role: { $ref: '#/components/schemas/Role' }, officeId: { type: string, nullable: true }, officeName: { type: string, nullable: true } }
+      properties: { id: { type: string }, name: { type: string }, email: { type: string }, role: { $ref: '#/components/schemas/Role' }, officeId: { type: string, nullable: true }, officeName: { type: string, nullable: true }, tracked: { type: boolean, description: 'False when this person has no attendance, leave or payslips of their own' } }
     Settings:
       type: object
       properties: { companyName: { type: string }, startTime: { type: string }, fullDayHours: { type: number }, halfDayHours: { type: number }, escalateAfterWorkingDays: { type: integer }, plCarryMax: { type: integer }, defaultClQuota: { type: number }, defaultPlQuota: { type: number } }
@@ -451,6 +459,7 @@ components:
         clQuota: { type: number }
         plQuota: { type: number }
         bestStreak: { type: integer }
+        tracked: { type: boolean, description: 'Attendance and payroll, on or off' }
     EmployeeRow:
       allOf:
         - { $ref: '#/components/schemas/Employee' }

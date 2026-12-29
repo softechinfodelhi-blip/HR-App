@@ -17,6 +17,8 @@ export interface SessionUser {
   /** The employee id for heads and employees (screens compare it with employeeId). The user id for the admin. */
   id: string; userId: string; employeeId: string | null; code: string | null;
   name: string; email: string; role: ApiRole; officeId: string | null; officeName: string | null;
+  /** False when "Attendance and payroll" is off for this person, and for the admin: they have no attendance, leave or payslips of their own. */
+  tracked: boolean;
 }
 
 async function sessionUser(db: Db, userId: string): Promise<SessionUser> {
@@ -25,6 +27,7 @@ async function sessionUser(db: Db, userId: string): Promise<SessionUser> {
     id: u.employeeId ?? u.id, userId: u.id, employeeId: u.employeeId, code: u.employee?.code ?? null,
     name: u.employee?.name ?? u.name, email: u.email, role: u.role === 'office_head' ? 'head' : u.role,
     officeId: u.employee?.officeId ?? null, officeName: u.employee?.office.name ?? null,
+    tracked: u.employee?.tracked ?? false,
   };
 }
 

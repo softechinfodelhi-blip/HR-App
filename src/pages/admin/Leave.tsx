@@ -32,7 +32,7 @@ function GrantWfh({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
   const people = useEmployees(scope);
   // A head cannot grant their own: that goes to the admin as a request.
-  const list = (people.data ?? []).filter(p => p.status !== 'inactive' && p.id !== user!.employeeId);
+  const list = (people.data ?? []).filter(p => p.status !== 'inactive' && p.tracked && p.id !== user!.employeeId);
   const blank = () => ({ employeeId: '', from: todayYmd(), to: todayYmd(), reason: '' });
   const [f, setF] = useState(blank);
   const [wasOpen, setWasOpen] = useState(false);

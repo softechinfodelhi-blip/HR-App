@@ -173,7 +173,7 @@ export async function lockSummary(db: Db, actor: Actor, officeId: string, month:
   const locked = run?.status === 'locked';
   const rows = locked ? await lockedRows(db, run.id) : (await liveRows(db, officeId, month)).rows;
   const d = monthDays(month);
-  const corrections = await db.correctionRequest.findMany({ where: { status: 'approved', date: { gte: dbDate(d[0]), lte: dbDate(d[d.length - 1]) }, employee: { officeId } }, include: correctionInclude, orderBy: [{ date: 'asc' }, { decidedAt: 'asc' }] });
+  const corrections = await db.correctionRequest.findMany({ where: { status: 'approved', date: { gte: dbDate(d[0]), lte: dbDate(d[d.length - 1]) }, employeeId: { in: rows.map(r => r.employeeId) }, employee: { officeId } }, include: correctionInclude, orderBy: [{ date: 'asc' }, { decidedAt: 'asc' }] });
   // Changes made from the 1st of the month until the lock (or until now, for an open month).
   const logs = await db.auditLog.findMany({
     where: { officeId, action: { in: ['Leave balance adjusted', 'Leave quota changed', 'Salary changed', 'Salary set'] }, createdAt: { gte: istToUtc(d[0]), lte: run?.lockedAt ?? now() } },

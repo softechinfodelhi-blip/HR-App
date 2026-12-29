@@ -53,6 +53,8 @@ export interface Employee {
   id: string; code: string; name: string; email: string; phone: string; officeId: string; role: Role;
   designation: string; joinDate: Ymd; lastWorkingDate: Ymd | null; status: 'active' | 'invited' | 'inactive';
   terminalUserId: string; clQuota: number; plQuota: number; bestStreak: number;
+  /** "Attendance and payroll" on the profile. Off: no attendance, leave or payroll, but the person still signs in and approves. */
+  tracked: boolean;
 }
 export interface SalaryRevision { id: string; employeeId: string; amount: number; effectiveMonth: Month; setBy: string | null; setByName?: string; setAt: LocalDateTime; }
 
@@ -68,6 +70,8 @@ export interface SessionUser {
   /** The employee id for heads and employees. The user id for the admin, who is not an employee. */
   id: string; userId: string; employeeId: string | null; code: string | null;
   name: string; email: string; role: Role; officeId: string | null; officeName: string | null;
+  /** False: this person has no attendance, leave or payslips of their own (also the admin). */
+  tracked: boolean;
 }
 
 // ---------- computed views ----------
