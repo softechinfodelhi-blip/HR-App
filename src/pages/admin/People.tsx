@@ -60,13 +60,13 @@ export function People() {
                     <td className="px-4 py-3">
                       <Link to={`/people/${e.id}`} className="flex items-center gap-3">
                         <Avatar name={e.name} />
-                        <span className="min-w-0"><span className="flex items-center gap-2 font-medium group-hover:underline">{e.name}{e.isHead && <Tag>Office head</Tag>}</span><span className="block text-[13px] text-slate">{e.code}</span></span>
+                        <span className="min-w-0"><span className="flex items-center gap-2 font-medium group-hover:underline">{e.name}{e.isHead && <Tag>Office head</Tag>}{e.tracked === false && <Tag>Not tracked</Tag>}</span><span className="block text-[13px] text-slate">{e.code}</span></span>
                       </Link>
                     </td>
                     {scope === 'all' && <td className="hidden px-4 py-3 md:table-cell">{e.officeName}</td>}
                     <td className="hidden px-4 py-3 md:table-cell">{e.designation}</td>
                     <td className="hidden px-4 py-3 text-slate lg:table-cell">{fmtDay(e.joinDate)} {e.joinDate.slice(0, 4)}</td>
-                    <td className="hidden px-4 py-3 text-right tnum sm:table-cell">{e.salary !== null ? fmtMoney(e.salary) : ''}</td>
+                    <td className="hidden px-4 py-3 text-right tnum sm:table-cell">{e.salary !== null && e.tracked ? fmtMoney(e.salary) : ''}</td>
                     <td className="px-4 py-3"><StatusTag e={e} /></td>
                   </tr>
                 ))}
@@ -178,12 +178,18 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
     });
   });
   const own = user!.id === e.id;
+  const track = useAction(async (on: boolean) => {
+    await api.setTracked(e.id, on); await reload();
+    toast.show(`Attendance and payroll is ${on ? 'on' : 'off'} for ${e.name}.`, {
+      undo: async () => { try { await api.setTracked(e.id, !on); } catch (x) { toast.show(errText(x)); } reload(); },
+    });
+  });
   return (
     <div className="space-y-6">
       <Card className="flex flex-wrap items-center gap-4 p-5">
         <Avatar name={e.name} size={56} />
         <div className="min-w-0 flex-1 basis-56">
-          <div className="flex flex-wrap items-center gap-2"><h1 className="font-serif text-[26px] font-semibold leading-tight">{e.name}</h1>{e.isHead && <Tag>Office head</Tag>}<StatusTag e={e} /></div>
+          <div className="flex flex-wrap items-center gap-2"><h1 className="font-serif text-[26px] font-semibold leading-tight">{e.name}</h1>{e.isHead && <Tag>Office head</Tag>}{e.tracked === false && <Tag>Not tracked</Tag>}<StatusTag e={e} /></div>
           <div className="mt-0.5 text-slate">{e.code} · {e.designation} · {e.officeName}</div>
         </div>
         {d.canEdit && <Button onClick={() => setEditing(true)}>Edit details</Button>}
@@ -199,13 +205,13 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
         <section>
           <SectionTitle>Details</SectionTitle>
           <Card className="divide-y divide-mist">
-            {[['Email', e.email], ['Phone', e.phone || 'Not added'], ['Joined', fmtDate(e.joinDate) + ' ' + e.joinDate.slice(0, 4)], ...(e.lastWorkingDate ? [['Last working date', fmtDate(e.lastWorkingDate) + ' ' + e.lastWorkingDate.slice(0, 4)]] : []), ['Terminal user ID', e.terminalUserId || 'Not set'], ['Leave per year', `CL ${e.clQuota}, PL ${e.plQuota}`]].map(([k, v]) => (
+            {[['Email', e.email], ['Phone', e.phone || 'Not added'], ['Joined', fmtDate(e.joinDate) + ' ' + e.joinDate.slice(0, 4)], ...(e.lastWorkingDate ? [['Last working date', fmtDate(e.lastWorkingDate) + ' ' + e.lastWorkingDate.slice(0, 4)]] : []), ['Terminal user ID', e.terminalUserId || 'Not set'], ...(e.tracked === false ? [] : [['Leave per year', `CL ${e.clQuota}, PL ${e.plQuota}`]])].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 px-4 py-3"><span className="text-slate">{k}</span><span className="text-right font-medium">{v}</span></div>
             ))}
           </Card>
         </section>
 
-        <section>
+        {e.tracked && <section>
           <SectionTitle right={<Link to="/attendance" className="text-[13px] font-medium text-slate hover:text-ink">Open register</Link>}>{fmtMonth(d.month.month)} so far</SectionTitle>
           <Card className="p-4">
             <div className="grid grid-cols-5 gap-2 text-center">
@@ -215,18 +221,18 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
             </div>
             <div className="mt-4 flex items-center gap-2 border-t border-mist pt-3 text-[13px]"><Icon name="flame" size={15} className="text-brass" />{d.streak.current} days on time in a row. Best so far {d.streak.best}.</div>
           </Card>
-        </section>
+        </section>}
 
-        <section>
+        {e.tracked && <section>
           <SectionTitle right={<Button size="sm" onClick={() => setAdjusting(true)}>{d.canEdit ? 'Adjust or see entries' : 'See entries'}</Button>}>Leave balance</SectionTitle>
           <Card className="grid grid-cols-2 divide-x divide-mist">
             {([['CL', d.balances.cl], ['PL', d.balances.pl]] as const).map(([k, b]) => (
               <div key={k} className="p-4"><div className="text-slate">{k}</div><div className="font-serif text-[28px] font-semibold tnum">{fmtNum(b.balance)}</div><div className="text-[13px] text-slate">{b.pending > 0 ? `${fmtNum(b.pending)} pending approval · ` : ''}{b.quota} per year</div></div>
             ))}
           </Card>
-        </section>
+        </section>}
 
-        {d.canSeeSalary && (
+        {d.canSeeSalary && e.tracked && (
           <section>
             <SectionTitle right={d.canEdit && <Button size="sm" onClick={() => setSalaryOpen(o => !o)}>{salaryOpen ? 'Close' : 'Change salary'}</Button>}>Salary</SectionTitle>
             <Card>
@@ -244,7 +250,20 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
         )}
       </div>
 
-      <section>
+      {user!.role === 'admin' && (
+        <section>
+          <SectionTitle>Attendance and payroll</SectionTitle>
+          <Card className="flex flex-wrap items-center gap-4 p-4">
+            <p className="min-w-0 flex-1 basis-64 text-slate">{e.tracked
+              ? 'On: this person is in the register, earns leave and is paid through payroll. Switch it off for someone who runs the office and is not on its attendance. They can still sign in and approve requests.'
+              : 'Off: no attendance, leave or payslips. They still sign in, approve requests and get notifications. Nothing was deleted. If you switch it on again, every day of the months not locked yet counts, and the leave credits missed this year are added.'}</p>
+            <Segmented value={e.tracked ? 'on' : 'off'} onChange={v => { if ((v === 'on') !== e.tracked && track.state !== 'busy') void track.run(v === 'on'); }} options={[{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />
+            {track.error && <p className="basis-full text-absent" role="alert">{track.error}</p>}
+          </Card>
+        </section>
+      )}
+
+      {(e.tracked || d.recent.length > 0) && <section>
         <SectionTitle>Recent requests</SectionTitle>
         <Card>
           {d.recent.length === 0 ? <Empty icon="calendar" title="No requests yet" /> : (
@@ -253,7 +272,7 @@ function ProfileBody({ d, reload }: { d: EmployeeDetail; reload: () => Promise<v
             ))}</ul>
           )}
         </Card>
-      </section>
+      </section>}
 
       {d.canEdit && e.status !== 'invited' && (
         <section>

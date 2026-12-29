@@ -9,7 +9,7 @@ import { loadCalendar, loadCalendars, workingDates, workingDaysElapsed } from '.
 import type { HalfDay, LeaveType } from './day-rules';
 import { assertOpen, isLocked } from './locks';
 import { type Actor, canManage } from './permissions';
-import { approverUserIds, type RequestRow, UNDO_MS } from './requests';
+import { approverUserIds, NOT_TRACKED, type RequestRow, UNDO_MS } from './requests';
 import { getSettings } from './settings';
 
 export type PaidType = 'CL' | 'PL';
@@ -17,7 +17,7 @@ export const typeName = (t: LeaveType) => (t === 'UNPAID' ? 'Unpaid leave' : t);
 /** The longest single request. Longer absences are entered as several requests. */
 export const MAX_RANGE_DAYS = 92;
 
-export const leaveInclude = { employee: { select: { id: true, name: true, code: true, officeId: true, joiningDate: true, lastWorkingDate: true, office: { select: { name: true, headEmployeeId: true } }, user: { select: { id: true } } } } } satisfies Prisma.LeaveRequestInclude;
+export const leaveInclude = { employee: { select: { id: true, name: true, code: true, officeId: true, tracked: true, joiningDate: true, lastWorkingDate: true, office: { select: { name: true, headEmployeeId: true } }, user: { select: { id: true } } } } } satisfies Prisma.LeaveRequestInclude;
 export type LeaveFull = Prisma.LeaveRequestGetPayload<{ include: typeof leaveInclude }>;
 
 // ---------- balances ----------
@@ -52,11 +52,12 @@ async function addLedger(db: Db, employeeId: string, type: PaidType, delta: numb
 // ---------- asking for leave ----------
 export interface LeaveInput { type: LeaveType; from: Ymd; to: Ymd; halfDay: HalfDay; }
 export interface LeavePreview { days: number; ok: boolean; message: string | null; balance: number | null; balanceAfter: number | null; }
-type EmpForLeave = { id: string; officeId: string; joiningDate: Date; lastWorkingDate: Date | null };
+type EmpForLeave = { id: string; officeId: string; tracked: boolean; joiningDate: Date; lastWorkingDate: Date | null };
 
 /** Counts the working days of a request and checks it. Used while the form is filled in, and again on submit. */
 export async function previewLeave(db: Db, e: EmpForLeave, input: LeaveInput): Promise<LeavePreview> {
   const none: LeavePreview = { days: 0, ok: false, message: null, balance: null, balanceAfter: null };
+  if (!e.tracked) return { ...none, message: NOT_TRACKED };
   if (input.to < input.from) return { ...none, message: 'The last day is before the first day.' };
   if (input.halfDay !== 'none' && input.from !== input.to) return { ...none, message: 'A half day can only be taken on a single date.' };
   if (dateRange(input.from, input.to).length > MAX_RANGE_DAYS) return { ...none, message: `One request can cover at most ${MAX_RANGE_DAYS} days.` };
@@ -273,7 +274,7 @@ export async function creditEmployee(db: Db, e: { id: string; joiningDate: Date;
  * (or for someone added late) are caught up, within the leave year.
  */
 export async function creditLeave(db: Db, upToMonth: Month, asOf: Ymd = monthDays(upToMonth).at(-1)!): Promise<number> {
-  const emps = await db.employee.findMany({ where: { status: { not: 'inactive' }, joiningDate: { lte: dbDate(asOf) } }, select: { id: true, joiningDate: true, lastWorkingDate: true } });
+  const emps = await db.employee.findMany({ where: { status: { not: 'inactive' }, tracked: true, joiningDate: { lte: dbDate(asOf) } }, select: { id: true, joiningDate: true, lastWorkingDate: true } });
   let written = 0;
   for (const e of emps) written += await creditEmployee(db, e, upToMonth, asOf);
   return written;

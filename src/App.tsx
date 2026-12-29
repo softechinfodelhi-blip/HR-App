@@ -1,7 +1,7 @@
 // One app, three roles. Admin and office heads share the same screens (a head is pinned to one office).
 // Employees, and heads looking at their own record, use the /me screens.
 import { Component, type ReactNode } from 'react';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, homeFor, useAuth } from './auth';
 import { AdminLayout, EmployeeLayout } from './layout';
 import { ForgotPassword, Login, SetPassword } from './pages/Login';
@@ -22,6 +22,12 @@ function Require({ roles, children }: { roles: Role[]; children: ReactNode }) {
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
   if (!roles.includes(user.role)) return <Navigate to={homeFor(user)} replace />;
   return <>{children}</>;
+}
+
+/** Own attendance, leave and payslips. With "Attendance and payroll" off there is nothing there, only the profile. */
+function OwnRecord() {
+  const { user } = useAuth();
+  return user!.tracked === false ? <Navigate to="/me/profile" replace /> : <Outlet />;
 }
 
 class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
@@ -68,15 +74,17 @@ export function AppRoutes() {
       </Route>
 
       <Route path="/me" element={<Require roles={['head', 'employee']}><EmployeeLayout /></Require>}>
-        <Route index element={<MyHome />} />
-        <Route path="attendance" element={<MyAttendance />} />
-        <Route path="correction/:date" element={<Correction />} />
-        <Route path="client-visit" element={<ClientVisit />} />
-        <Route path="leave" element={<MyLeave />} />
-        <Route path="leave/apply" element={<ApplyLeave />} />
-        <Route path="wfh/apply" element={<ApplyWfh />} />
-        <Route path="payslips" element={<MyPayslips />} />
-        <Route path="payslips/:month" element={<PayslipPage />} />
+        <Route element={<OwnRecord />}>
+          <Route index element={<MyHome />} />
+          <Route path="attendance" element={<MyAttendance />} />
+          <Route path="correction/:date" element={<Correction />} />
+          <Route path="client-visit" element={<ClientVisit />} />
+          <Route path="leave" element={<MyLeave />} />
+          <Route path="leave/apply" element={<ApplyLeave />} />
+          <Route path="wfh/apply" element={<ApplyWfh />} />
+          <Route path="payslips" element={<MyPayslips />} />
+          <Route path="payslips/:month" element={<PayslipPage />} />
+        </Route>
         <Route path="profile" element={<MyProfile />} />
       </Route>
 

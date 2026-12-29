@@ -7,9 +7,9 @@ import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { localDateTime, today, ymdFromDb } from '../lib/time';
 import { pageOf, parse, skipTake, zEmail, zListQuery, zMonth, zUuid, zYmd } from '../lib/validate';
-import { actorOf, officeScope, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
+import { actorOf, officeScope, requireAdmin, requireAuth, requireManager, scopeWhere } from '../middleware/auth';
 import {
-  createEmployee, employeeInclude, employeeRow, loadEmployee, removeInvited, setQuota, setSalary, setStatus, updateEmployee,
+  createEmployee, employeeInclude, employeeRow, loadEmployee, removeInvited, setQuota, setSalary, setStatus, setTracked, updateEmployee,
 } from '../services/employees';
 import { sendInvite } from '../services/invites';
 import { adjustBalance, balancesOf } from '../services/leave';
@@ -195,6 +195,14 @@ export function employeeRoutes(): Router {
       assertCanManage(a, e);
       await setStatus(tx, a, e, status, lastWorkingDate);
     });
+    res.status(204).end();
+  });
+
+  /** POST /employees/:id/tracking  { tracked }  Admin only. "Attendance and payroll" on or off. The account itself stays as it is. */
+  r.post('/:id/tracking', requireAdmin, async (req, res) => {
+    const a = actorOf(req);
+    const { tracked } = parse(z.object({ tracked: z.boolean() }), req.body);
+    await prisma.$transaction(async tx => setTracked(tx, a, await loadEmployee(tx, parse(zUuid, req.params.id)), tracked));
     res.status(204).end();
   });
 

@@ -108,6 +108,7 @@ create table employees (
   designation       text not null default '',
   join_date         date not null,
   status            text not null check (status in ('invited','active','inactive')),
+  tracked           boolean not null default true, -- "Attendance and payroll": off for someone who runs an office and is not on its register
   terminal_user_id  text unique,             -- the PIN enrolled on the device, same on all terminals
   cl_quota          numeric(4,1) not null default 12,
   pl_quota          numeric(4,1) not null default 18,
@@ -529,7 +530,7 @@ told "approved" never sees "pending" below it.
 ## 10. Audit log
 
 Write one row for each of these, inside the same transaction as the change: employee added,
-edited, switched off or on; salary changed (no amount in `detail`, amounts only in `before` and
+edited, switched off or on; attendance and payroll switched off or on; salary changed (no amount in `detail`, amounts only in `before` and
 `after`, which are visible to the admin only); request approved, rejected, undone; manual
 correction; holiday added or removed; month reviewed, locked, unlocked; office edited; head
 changed; settings changed. The log is append only. Heads see their office's rows.

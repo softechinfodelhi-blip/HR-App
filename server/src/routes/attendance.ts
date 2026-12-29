@@ -94,7 +94,7 @@ export function attendanceRoutes(): Router {
   r.get('/days/:employeeId/:date', requireAuth, async (req, res) => {
     const a = actorOf(req);
     const date = parse(zYmd, req.params.date);
-    const e = (await prisma.employee.findUnique({ where: { id: parse(zUuid, req.params.employeeId) }, select: empSelect })) ?? fail(404, 'Employee was not found.');
+    const e = (await prisma.employee.findUnique({ where: { id: parse(zUuid, req.params.employeeId) }, select: { ...empSelect, tracked: true } })) ?? fail(404, 'Employee was not found.');
     assertCanView(a, e);
     const names = await officeNameMap(prisma);
     const day = (await computeDays(prisma, [e], date, date)).get(e.id)![0];
@@ -116,7 +116,7 @@ export function attendanceRoutes(): Router {
       manual: applied ? { employeeId: e.id, date, inTime: applied.claimedIn, outTime: applied.claimedOut, reason: applied.reason, clientVisit: applied.kind === 'client_visit', client: applied.client, byId: applied.decidedById, byName: (applied.decidedById && who.get(applied.decidedById)) || '', at: applied.decidedAt ? localDateTime(applied.decidedAt) : null } : null,
       requests: [...requests.map(c => correctionRow(c, a, who)), ...leaves.map(l => leaveRow(l, a, who)), ...wfhs.map(x => wfhRow(x, a, who))],
       // Today is corrected from tomorrow, once its punches are all in.
-      canCorrect: canManage(a, e) && !locked && date < today() && date >= ymdFromDb(e.joiningDate),
+      canCorrect: e.tracked && canManage(a, e) && !locked && date < today() && date >= ymdFromDb(e.joiningDate),
       lockedNote: locked ? `${fmtMonth(monthOf(date))} is locked. Figures cannot change.` : null,
     });
   });

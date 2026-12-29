@@ -73,7 +73,10 @@ function checkTimes(t: TimesInput) {
 }
 /** Today is corrected from tomorrow, once its punches are all in. Only a client visit is sent the same day. */
 export const TODAY_NOT_YET = 'Today can be corrected from tomorrow, once the day is over.';
-async function checkDate(db: Db, e: { officeId: string; joiningDate: Date; lastWorkingDate: Date | null }, date: Ymd, sameDay = false) {
+/** Said when a day, a leave or work from home is asked for or entered while the profile switch is off. */
+export const NOT_TRACKED = 'Attendance and payroll is switched off for this person.';
+async function checkDate(db: Db, e: { officeId: string; tracked: boolean; joiningDate: Date; lastWorkingDate: Date | null }, date: Ymd, sameDay = false) {
+  if (!e.tracked) fail(409, NOT_TRACKED);
   if (date > today()) fail(422, 'A day that has not happened yet cannot be corrected.');
   if (date === today() && !sameDay) fail(422, TODAY_NOT_YET);
   if (date < ymdFromDb(e.joiningDate) || (e.lastWorkingDate && date > ymdFromDb(e.lastWorkingDate))) fail(422, 'This date is outside the time the person worked here.');

@@ -9,16 +9,16 @@ import { recomputeDates } from './attendance';
 import { loadCalendar, workingDates } from './calendar';
 import { assertOpen, isLocked } from './locks';
 import { type Actor, canManage } from './permissions';
-import { approverUserIds, type RequestRow, UNDO_MS } from './requests';
+import { approverUserIds, NOT_TRACKED, type RequestRow, UNDO_MS } from './requests';
 
 /** The longest single request. */
 export const MAX_WFH_RANGE_DAYS = 31;
 
-export const wfhInclude = { employee: { select: { id: true, name: true, code: true, officeId: true, joiningDate: true, lastWorkingDate: true, office: { select: { name: true, headEmployeeId: true } }, user: { select: { id: true } } } } } satisfies Prisma.WfhRequestInclude;
+export const wfhInclude = { employee: { select: { id: true, name: true, code: true, officeId: true, tracked: true, joiningDate: true, lastWorkingDate: true, office: { select: { name: true, headEmployeeId: true } }, user: { select: { id: true } } } } } satisfies Prisma.WfhRequestInclude;
 export type WfhFull = Prisma.WfhRequestGetPayload<{ include: typeof wfhInclude }>;
 
 export interface WfhInput { from: Ymd; to: Ymd; reason: string; }
-type EmpForWfh = { id: string; officeId: string; joiningDate: Date; lastWorkingDate: Date | null };
+type EmpForWfh = { id: string; officeId: string; tracked: boolean; joiningDate: Date; lastWorkingDate: Date | null };
 type Changed = { officeId: string; employeeId: string; date: Ymd } | null;
 
 const what = (w: { fromDate: Date; toDate: Date }) => `work from home for ${fmtRange(ymdFromDb(w.fromDate), ymdFromDb(w.toDate))}`;
@@ -28,6 +28,7 @@ const isDirect = (w: WfhFull) => !!w.createdById && w.createdById === w.decidedB
 
 /** Checks the dates and returns the working days in them. `ignoreId` leaves one request out of the overlap check. */
 async function check(db: Db, e: EmpForWfh, from: Ymd, to: Ymd, ignoreId?: string): Promise<number> {
+  if (!e.tracked) fail(409, NOT_TRACKED);
   if (to < from) fail(422, 'The last day is before the first day.');
   if (dateRange(from, to).length > MAX_WFH_RANGE_DAYS) fail(422, `One request can cover at most ${MAX_WFH_RANGE_DAYS} days.`);
   if (from < ymdFromDb(e.joiningDate) || (e.lastWorkingDate && to > ymdFromDb(e.lastWorkingDate))) fail(422, 'These dates are outside the time the person works here.');

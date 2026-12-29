@@ -265,7 +265,7 @@ function ProfileMenu({ employee }: { employee?: boolean }) {
             <div className="font-semibold">{u.name}</div>
             <div className="text-[13px] text-slate">{u.role === 'admin' ? 'Admin' : u.role === 'head' ? `Office head · ${u.officeName}` : `${u.code ?? ''} · ${u.officeName}`}</div>
           </div>
-          {u.role === 'head' && !employee && <button className={item} onClick={() => go('/me')}><Icon name="user" size={16} />My attendance, leave and payslips</button>}
+          {u.role === 'head' && !employee && <button className={item} onClick={() => go(u.tracked === false ? '/me/profile' : '/me')}><Icon name="user" size={16} />{u.tracked === false ? 'My profile' : 'My attendance, leave and payslips'}</button>}
           {u.role === 'head' && employee && <button className={item} onClick={() => go('/')}><Icon name="building" size={16} />Back to managing {u.officeName}</button>}
           {employee && <button className={item} onClick={() => go('/me/profile')}><Icon name="user" size={16} />My profile</button>}
           {!employee && u.role === 'admin' && <button className={item} onClick={() => go('/settings')}><Icon name="settings" size={16} />Settings</button>}
@@ -284,6 +284,7 @@ const MY_TABS = [
   { label: 'Payslips', to: '/me/payslips', icon: 'wallet' },
 ];
 export function EmployeeLayout() {
+  const { user } = useAuth();
   const loc = useLocation();
   const p = loc.pathname;
   const index = p === '/me' ? 0 : p.startsWith('/me/attendance') || p.startsWith('/me/correction') ? 1 : p.startsWith('/me/leave') || p.startsWith('/me/wfh') ? 2 : p.startsWith('/me/payslips') ? 3 : -1;
@@ -298,7 +299,7 @@ export function EmployeeLayout() {
         </div>
       </header>
       <main className="mx-auto max-w-xl px-4 pb-28 pt-5"><div key={loc.pathname} className="anim-fade-up"><Outlet /></div><PoweredBy className="no-print mt-10 text-center text-slate" /></main>
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-mist bg-white">
+      {user!.tracked !== false && <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-mist bg-white">
         <div className="relative mx-auto grid h-16 max-w-xl grid-cols-4">
           <span className={cx('absolute top-0 h-0.5 w-1/4 transition-transform duration-200 ease-enter', !onTab && 'opacity-0')} style={{ transform: `translateX(${index * 100}%)` }}>
             <span className="mx-auto block h-full w-10 rounded-full bg-brass" />
@@ -309,7 +310,7 @@ export function EmployeeLayout() {
             </NavLink>
           ))}
         </div>
-      </nav>
+      </nav>}
     </div>
   );
 }

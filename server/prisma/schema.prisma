@@ -165,6 +165,7 @@ model Employee {
   lastWorkingDate DateTime?      @map("last_working_date") @db.Date
   terminalUserId  String?        @unique @map("terminal_user_id") // the user id enrolled on the terminals
   status          EmployeeStatus @default(invited)
+  tracked         Boolean        @default(true) // "Attendance and payroll" on the profile. Off: no attendance, leave or payroll, but the person still signs in and approves
   bestStreak      Int            @default(0) @map("best_streak")
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 

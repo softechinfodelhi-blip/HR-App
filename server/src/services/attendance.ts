@@ -64,9 +64,13 @@ export const timingsSelect = {
   saturdayTiming: true, satStartTime: true, satEndTime: true, satFullDayHours: true, satMinHalfDayHours: true, satGraceMinutes: true,
 } satisfies Prisma.OfficeSelect;
 
-/** Employees who were employed on at least one day of the span and are not switched off without an end date. */
+/**
+ * Whose days count in a span: employed on at least one of its days, not switched off without an end date,
+ * and with "Attendance and payroll" on. Every list, count, rate and payroll picks its people with this.
+ */
 export function employedWhere(from: Ymd, to: Ymd): Prisma.EmployeeWhereInput {
   return {
+    tracked: true,
     joiningDate: { lte: dbDate(to) },
     OR: [{ lastWorkingDate: { gte: dbDate(from) } }, { lastWorkingDate: null, status: { not: 'inactive' } }],
   };
@@ -217,7 +221,8 @@ type Recomputed = { officeId: string; employeeId: string; date: Ymd };
 export async function recomputeDates(db: Db, employeeIds: string[], dates: Ymd[]): Promise<Recomputed | null> {
   const span = [...new Set(dates)].sort();
   if (!employeeIds.length || !span.length) return null;
-  const emps = await db.employee.findMany({ where: { id: { in: employeeIds } }, select: empSelect });
+  // Punches of someone with attendance switched off are kept, but no day is worked out from them.
+  const emps = await db.employee.findMany({ where: { id: { in: employeeIds }, tracked: true }, select: empSelect });
   if (!emps.length) return null;
   // Asked of the database every time, never from memory: a locked month must never be rewritten.
   const runs = await db.payrollRun.findMany({

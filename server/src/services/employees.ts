@@ -23,6 +23,8 @@ export interface EmployeeRow {
   id: string; code: string; name: string; email: string; phone: string; officeId: string; officeName: string;
   role: ApiRole; isHead: boolean; designation: string; joinDate: Ymd; lastWorkingDate: Ymd | null;
   status: 'invited' | 'active' | 'inactive'; terminalUserId: string; clQuota: number; plQuota: number;
+  /** "Attendance and payroll" on the profile. */
+  tracked: boolean;
   bestStreak: number; salary: number | null;
 }
 
@@ -44,7 +46,7 @@ export function employeeRow(e: EmployeeFull, actor: Actor): EmployeeRow {
     role: e.user?.role === 'office_head' ? 'head' : 'employee', isHead: e.office.headEmployeeId === e.id,
     designation: e.designation, joinDate: ymdFromDb(e.joiningDate), lastWorkingDate: e.lastWorkingDate ? ymdFromDb(e.lastWorkingDate) : null,
     status: e.status, terminalUserId: e.terminalUserId ?? '', clQuota: Number(quota?.clPerYear ?? 0), plQuota: Number(quota?.plPerYear ?? 0),
-    bestStreak: e.bestStreak,
+    tracked: e.tracked, bestStreak: e.bestStreak,
     // Salary goes only to the admin, the employee's office head and the employee.
     salary: canSeeSalary(actor, e) ? salaryFor(e.salaryHistory, thisMonth()) : null,
   };
@@ -233,6 +235,21 @@ export async function setStatus(db: Db, actor: Actor, e: EmployeeFull, status: '
   await audit(db, actor, {
     action: status === 'inactive' ? 'Account switched off' : 'Account switched on', entity: 'employee', entityId: e.id, officeId: e.officeId,
     detail: `${e.name} (${e.code})${status === 'inactive' && last ? `, last working date ${fmtDate(last)}` : ''}`, old: { status: e.status }, new: { status },
+  });
+}
+
+/**
+ * "Attendance and payroll" on the profile, for people who run an office and are not on its register.
+ * Off: out of attendance, leave credits and payroll. They still sign in, keep their role and decide requests.
+ * Nothing is deleted, and locked months keep their payslips. On again: every day of an open month counts as before.
+ */
+export async function setTracked(db: Db, actor: Actor, e: EmployeeFull, tracked: boolean): Promise<void> {
+  if (actor.role !== 'admin') fail(403, 'Only the admin can change this.');
+  if (e.tracked === tracked) return;
+  await db.employee.update({ where: { id: e.id }, data: { tracked } });
+  await audit(db, actor, {
+    action: tracked ? 'Attendance and payroll switched on' : 'Attendance and payroll switched off', entity: 'employee', entityId: e.id, officeId: e.officeId,
+    detail: `${e.name} (${e.code})`, old: { tracked: e.tracked }, new: { tracked },
   });
 }
 

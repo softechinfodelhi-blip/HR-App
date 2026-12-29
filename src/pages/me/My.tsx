@@ -401,8 +401,8 @@ export function MyProfile() {
               <div><div className="font-serif text-xl font-semibold">{d.employee.name}</div><div className="text-slate">{d.employee.code} · {d.employee.designation}</div></div>
             </Card>
             <Card className="divide-y divide-mist">
-              {[['Office', d.employee.officeName], ['Email', d.employee.email], ['Phone', d.employee.phone || 'Not added'], ['Joined', `${fmtDate(d.employee.joinDate)} ${d.employee.joinDate.slice(0, 4)}`], ['Terminal user ID', d.employee.terminalUserId],
-                ['Monthly salary', d.employee.salary !== null ? fmtMoney(d.employee.salary) : ''], ['Leave per year', `CL ${d.employee.clQuota}, PL ${d.employee.plQuota}`]].map(([k, v]) => (
+              {[['Office', d.employee.officeName], ['Email', d.employee.email], ['Phone', d.employee.phone || 'Not added'], ['Joined', `${fmtDate(d.employee.joinDate)} ${d.employee.joinDate.slice(0, 4)}`], ...(d.employee.tracked ? [['Terminal user ID', d.employee.terminalUserId],
+                ['Monthly salary', d.employee.salary !== null ? fmtMoney(d.employee.salary) : ''], ['Leave per year', `CL ${d.employee.clQuota}, PL ${d.employee.plQuota}`]] : [])].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-4 py-3"><span className="text-slate">{k}</span><span className="text-right font-medium">{v}</span></div>
               ))}
             </Card>
