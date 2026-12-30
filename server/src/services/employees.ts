@@ -73,9 +73,13 @@ export async function createEmployee(db: Db, actor: Actor, input: NewEmployee): 
   if (await db.user.findUnique({ where: { email: input.email } })) fail(409, 'This email is already used by another person.');
 
   // The running number per office gives the code (EMP-0117) and the default terminal user id (117).
-  const { nextEmployeeSeq } = await db.office.update({ where: { id: officeId }, data: { nextEmployeeSeq: { increment: 1 } }, select: { nextEmployeeSeq: true } });
-  const seq = nextEmployeeSeq - 1;
-  const code = `EMP-${String(office.number).padStart(2, '0')}${String(seq).padStart(2, '0')}`;
+  // A number whose code the admin has already typed in for someone is passed over.
+  let seq: number, code: string;
+  do {
+    const { nextEmployeeSeq } = await db.office.update({ where: { id: officeId }, data: { nextEmployeeSeq: { increment: 1 } }, select: { nextEmployeeSeq: true } });
+    seq = nextEmployeeSeq - 1;
+    code = `EMP-${String(office.number).padStart(2, '0')}${String(seq).padStart(2, '0')}`;
+  } while (await db.employee.findUnique({ where: { code }, select: { id: true } }));
   const terminalUserId = input.terminalUserId?.trim() || String(office.number * 100 + seq);
   if (await db.employee.findUnique({ where: { terminalUserId } })) fail(409, `Terminal user ID ${terminalUserId} is already used. Enter a different one.`);
 
@@ -114,6 +118,8 @@ export async function createEmployee(db: Db, actor: Actor, input: NewEmployee): 
 
 // ---------------------------------------------------------------------
 export interface EmployeePatch {
+  /** Admin only. A label: nothing is keyed on it. Released payslips keep the code they were locked with. */
+  code?: string;
   name?: string; email?: string; phone?: string; designation?: string; joinDate?: Ymd; lastWorkingDate?: Ymd | null;
   terminalUserId?: string; clQuota?: number; plQuota?: number;
 }
@@ -122,13 +128,18 @@ export async function updateEmployee(db: Db, actor: Actor, e: EmployeeFull, patc
   const year = Number(today().slice(0, 4));
   const quota = e.leaveQuotas.find(q => q.year === year);
   const before = {
-    name: e.name, email: e.user?.email ?? '', phone: e.phone, designation: e.designation, joinDate: ymdFromDb(e.joiningDate),
+    code: e.code, name: e.name, email: e.user?.email ?? '', phone: e.phone, designation: e.designation, joinDate: ymdFromDb(e.joiningDate),
     lastWorkingDate: e.lastWorkingDate ? ymdFromDb(e.lastWorkingDate) : null, terminalUserId: e.terminalUserId ?? '',
     clQuota: Number(quota?.clPerYear ?? 0), plQuota: Number(quota?.plPerYear ?? 0),
   };
   const d = diff(before, patch);
   if (!d.changed.length) return;
 
+  if (d.new.code) {
+    if (actor.role !== 'admin') fail(403, 'Only the admin can change the employee code.');
+    const other = await db.employee.findUnique({ where: { code: d.new.code } });
+    if (other && other.id !== e.id) fail(409, `Employee code ${d.new.code} belongs to ${other.name}.`);
+  }
   if (d.new.email) {
     const other = await db.user.findUnique({ where: { email: d.new.email } });
     if (other && other.employeeId !== e.id) fail(409, 'This email is already used.');
@@ -150,7 +161,7 @@ export async function updateEmployee(db: Db, actor: Actor, e: EmployeeFull, patc
   await db.employee.update({
     where: { id: e.id },
     data: {
-      name: d.new.name, phone: d.new.phone, designation: d.new.designation,
+      code: d.new.code, name: d.new.name, phone: d.new.phone, designation: d.new.designation,
       joiningDate: d.new.joinDate ? dbDate(d.new.joinDate) : undefined,
       lastWorkingDate: 'lastWorkingDate' in d.new ? (d.new.lastWorkingDate ? dbDate(d.new.lastWorkingDate) : null) : undefined,
       terminalUserId: 'terminalUserId' in d.new ? d.new.terminalUserId || null : undefined,

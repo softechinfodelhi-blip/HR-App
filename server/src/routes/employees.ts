@@ -21,6 +21,8 @@ const zQuota = z.coerce.number().min(0, 'A quota cannot be negative.').max(365).
 const zSalary = z.coerce.number().positive('Enter the monthly salary.').max(100_000_000);
 // Letters, digits and symbols with no spaces, e.g. 101, AS101 or CF-E03-002. Stored in capitals so it matches what the terminal sends.
 const zTerminalId = z.string().trim().regex(/^[!-~]{1,24}$/, 'The terminal user ID has letters, digits and symbols such as - or /, with no spaces, up to 24.').transform(s => s.toUpperCase());
+// Printed on payslips and used in their file names. Stored in capitals, so emp-0117 and EMP-0117 cannot both exist.
+const zCode = z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9./-]{0,23}$/, 'The employee code has letters, digits, - / and . only, with no spaces, up to 24.').transform(s => s.toUpperCase());
 
 const zNew = z.object({
   name: zName, email: zEmail, phone: z.string().trim().max(30).default(''),
@@ -29,6 +31,7 @@ const zNew = z.object({
   terminalUserId: zTerminalId.optional(), role: z.enum(['employee', 'head']).optional(),
 });
 const zPatch = z.object({
+  code: zCode.optional(), // admin only, checked in updateEmployee
   name: zName.optional(), email: zEmail.optional(), phone: z.string().trim().max(30).optional(), designation: z.string().trim().max(80).optional(),
   joinDate: zYmd.optional(), lastWorkingDate: zYmd.nullable().optional(), terminalUserId: zTerminalId.optional(),
   clQuota: zQuota.optional(), plQuota: zQuota.optional(),

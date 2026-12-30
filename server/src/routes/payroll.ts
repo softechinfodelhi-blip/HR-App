@@ -82,7 +82,11 @@ export function payslipRoutes(): Router {
     const q = parse(zListQuery, req.query);
     const where = {
       run: { status: 'locked' as const, ...scopeWhere(req), ...(q.month ? { month: q.month } : {}) },
-      ...(q.search ? { OR: [{ employeeName: { contains: q.search, mode: 'insensitive' as const } }, { employeeCode: { contains: q.search, mode: 'insensitive' as const } }] } : {}),
+      // The slip keeps the code it was locked with. The person's present code finds it too.
+      ...(q.search ? { OR: [
+        { employeeName: { contains: q.search, mode: 'insensitive' as const } }, { employeeCode: { contains: q.search, mode: 'insensitive' as const } },
+        { employee: { code: { contains: q.search, mode: 'insensitive' as const } } },
+      ] } : {}),
     };
     const [total, items] = await Promise.all([
       prisma.payrollItem.count({ where }),
@@ -110,7 +114,7 @@ export function payslipRoutes(): Router {
     const pdf = await payslipPdf(p);
     res.status(200).set({
       'Content-Type': 'application/pdf', 'Content-Length': String(pdf.length),
-      'Content-Disposition': `inline; filename="payslip-${p.employee.code}-${p.month}.pdf"`,
+      'Content-Disposition': `inline; filename="payslip-${p.employee.code.replace(/[^\w.-]/g, '-')}-${p.month}.pdf"`,
     }).end(pdf);
   });
 
