@@ -364,18 +364,20 @@ function SalaryForm({ id, current, onDone }: { id: string; current: number; onDo
   );
 }
 function EditDetails({ open, onClose, e, onSaved }: { open: boolean; onClose: () => void; e: EmployeeRow; onSaved: () => void }) {
-  const init = () => ({ name: e.name, email: e.email, phone: e.phone, designation: e.designation, joinDate: e.joinDate, lastWorkingDate: e.lastWorkingDate ?? '', clQuota: e.clQuota, plQuota: e.plQuota, terminalUserId: e.terminalUserId });
+  const { user } = useAuth();
+  const init = () => ({ code: e.code, name: e.name, email: e.email, phone: e.phone, designation: e.designation, joinDate: e.joinDate, lastWorkingDate: e.lastWorkingDate ?? '', clQuota: e.clQuota, plQuota: e.plQuota, terminalUserId: e.terminalUserId });
   const [f, setF] = useState(init);
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) { setWasOpen(open); if (open) setF(init()); }
-  const act = useAction(async () => { await api.updateEmployee(e.id, { ...f, lastWorkingDate: f.lastWorkingDate || null, terminalUserId: f.terminalUserId || undefined }); onSaved(); });
-  const txt = (k: 'name' | 'email' | 'phone' | 'designation' | 'terminalUserId', label: string, hint?: string) => (
+  const act = useAction(async () => { await api.updateEmployee(e.id, { ...f, code: f.code.trim() === e.code ? undefined : f.code, lastWorkingDate: f.lastWorkingDate || null, terminalUserId: f.terminalUserId || undefined }); onSaved(); });
+  const txt = (k: 'code' | 'name' | 'email' | 'phone' | 'designation' | 'terminalUserId', label: string, hint?: string) => (
     <Field label={label} hint={hint}><input className="input" value={f[k]} onChange={ev => setF({ ...f, [k]: ev.target.value })} /></Field>
   );
   return (
     <Drawer open={open} onClose={onClose} title="Edit details" sub={`${e.name} · ${e.code}`} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" state={act.state} onClick={() => act.run()}>Save</Button></>}>
       <div className="space-y-4">
         {txt('name', 'Full name')}{txt('email', 'Work email')}
+        {user!.role === 'admin' && txt('code', 'Employee code', 'Letters, digits, - / and . only, e.g. EMP-0117. Payslips already released keep the old code.')}
         <div className="grid grid-cols-2 gap-3">{txt('phone', 'Phone')}{txt('designation', 'Designation')}</div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Joining date"><input type="date" className="input" value={f.joinDate} onChange={ev => setF({ ...f, joinDate: ev.target.value })} /></Field>

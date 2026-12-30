@@ -56,7 +56,7 @@ export const api = {
   employee: (id: string) => get<EmployeeDetail>(`/employees/${id}`),
   createEmployee: (input: NewEmployeeInput) => http<{ employee: EmployeeRow; inviteToken: string | null }>('POST', '/employees', input),
   undoCreateEmployee: (id: string) => http<void>('DELETE', `/employees/${id}`),
-  updateEmployee: (id: string, patch: Partial<Pick<Employee, 'name' | 'email' | 'phone' | 'designation' | 'joinDate' | 'lastWorkingDate' | 'clQuota' | 'plQuota' | 'terminalUserId'>>) => http<void>('PATCH', `/employees/${id}`, patch),
+  updateEmployee: (id: string, patch: Partial<Pick<Employee, 'code' | 'name' | 'email' | 'phone' | 'designation' | 'joinDate' | 'lastWorkingDate' | 'clQuota' | 'plQuota' | 'terminalUserId'>>) => http<void>('PATCH', `/employees/${id}`, patch),
   setSalary: (id: string, amount: number, effectiveMonth: Month) => http<void>('POST', `/employees/${id}/salary`, { amount, effectiveMonth }),
   resendInvite: (id: string) => http<{ inviteToken: string | null }>('POST', `/employees/${id}/invite`),
   /** Switching off needs the last working date. Sending `lastWorkingDate` saves it with the change (null clears it). */

@@ -132,7 +132,7 @@ paths:
       tags: [People]
       operationId: updateEmployee
       description: 'A head cannot change their own record.'
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, email: { type: string }, phone: { type: string }, designation: { type: string }, joinDate: { type: string, format: date }, clQuota: { type: number }, plQuota: { type: number }, terminalUserId: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { code: { type: string, description: 'Employee code. Admin only' }, name: { type: string }, email: { type: string }, phone: { type: string }, designation: { type: string }, joinDate: { type: string, format: date }, clQuota: { type: number }, plQuota: { type: number }, terminalUserId: { type: string } } } } } }
       responses: { '204': { description: 'Saved' }, '403': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
     delete:
       tags: [People]
