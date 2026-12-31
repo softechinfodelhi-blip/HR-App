@@ -307,13 +307,13 @@ describe('office calendar', () => {
   });
 });
 
-describe('client visit', () => {
+describe('official visit', () => {
   const FIXED = { rules: { mode: 'fixed' as const, startSec: sec('09:00'), endSec: sec('18:00'), fullDayMin: 540, halfDayMin: 270 } };
   const visit = (outMin: number) => ({ correction: { id: 'c1', inMin: null, outMin, clientVisit: true } });
 
   it('the out time counts as the standard out time and the day is present', () => {
     expect(day(['09:00', '14:00'], { ...FIXED, ...visit(18 * 60) })).toMatchObject({
-      engine: 'PRESENT', paidFraction: 1, outTime: '18:00', workedMin: 540, manual: true, clientVisit: true, label: 'Present (client visit)',
+      engine: 'PRESENT', paidFraction: 1, outTime: '18:00', workedMin: 540, manual: true, clientVisit: true, label: 'Present (official visit)',
     });
   });
   it('a late punch in is still a half day', () => {

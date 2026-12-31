@@ -18,6 +18,8 @@ const zSatTiming = z.enum(['same', 'own'], { message: 'Choose the weekday rules 
 const zMode = z.enum(['fixed', 'flexible'], { message: 'Choose fixed timing or flexible hours.' });
 /** Minutes after the office start that a first punch still counts as on time. */
 const zGrace = z.coerce.number().int('Use whole minutes.').min(0, 'The grace time cannot be negative.').max(180, 'The grace time can be at most 180 minutes.');
+/** Corrections an employee may ask for in a month. Null: no limit. Not coerced, so an empty value never turns into 0. */
+const zCorrectionLimit = z.number('Enter the number of correction requests, or leave it empty for no limit.').int('Use a whole number of correction requests.').min(0, 'The correction limit cannot be negative.').max(31, 'The correction limit can be at most 31.').nullable();
 const zOffice = z.object({
   name: z.string().trim().min(1, 'Give the office a name.').max(100),
   address: z.string().trim().max(300).default(''),
@@ -28,6 +30,7 @@ const zOffice = z.object({
   minHalfDayHours: z.coerce.number().min(0.5, 'Half day hours must be at least 0.5.').max(24).default(4.5),
   saturdayOff: zSaturdayOff.default('second_fourth'),
   graceMinutes: zGrace.default(0),
+  correctionLimit: zCorrectionLimit.default(2),
   // Working Saturdays: the weekday rules (same), or their own timing and grace (own). A new office copies the weekday hours into any Saturday field left out.
   saturdayTiming: zSatTiming.default('same'),
   satStartTime: zHhmm.optional(),
@@ -63,7 +66,7 @@ export function officeRoutes(): Router {
     const terminals = await terminalStatuses(prisma, a.role === 'admin' ? {} : { officeId: a.officeId! });
     res.json(offices.map(o => ({
       id: o.id, number: o.number, name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime,
-      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff, graceMinutes: o.graceMinutes,
+      fullDayHours: Number(o.fullDayHours), halfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff, graceMinutes: o.graceMinutes, correctionLimit: o.correctionLimit,
       // `saturday` is the timing in force on working Saturdays, null when they follow the weekday rules. The sat* fields fill the edit form.
       saturday: timingsOf(o).saturday, saturdayTiming: o.saturdayTiming, satStartTime: o.satStartTime, satEndTime: o.satEndTime,
       satFullDayHours: Number(o.satFullDayHours), satHalfDayHours: Number(o.satMinHalfDayHours), satGraceMinutes: o.satGraceMinutes,
@@ -95,10 +98,10 @@ export function officeRoutes(): Router {
   r.patch('/:id', requireAdmin, async (req, res) => {
     const a = actorOf(req);
     const id = parse(zUuid, req.params.id);
-    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), attendanceMode: zMode.optional(), startTime: zHhmm.optional(), endTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional(), saturdayOff: zSaturdayOff.optional(), graceMinutes: zGrace.optional(), saturdayTiming: zSatTiming.optional() }), req.body);
+    const patch = parse(zOffice.partial().extend({ address: z.string().trim().max(300).optional(), attendanceMode: zMode.optional(), startTime: zHhmm.optional(), endTime: zHhmm.optional(), fullDayHours: z.coerce.number().min(1).max(24).optional(), minHalfDayHours: z.coerce.number().min(0.5).max(24).optional(), saturdayOff: zSaturdayOff.optional(), graceMinutes: zGrace.optional(), correctionLimit: zCorrectionLimit.optional(), saturdayTiming: zSatTiming.optional() }), req.body);
     const o = (await prisma.office.findUnique({ where: { id } })) ?? fail(404, 'Office was not found.');
     const before = {
-      name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff, graceMinutes: o.graceMinutes,
+      name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: Number(o.fullDayHours), minHalfDayHours: Number(o.minHalfDayHours), saturdayOff: o.saturdayOff, graceMinutes: o.graceMinutes, correctionLimit: o.correctionLimit,
       saturdayTiming: o.saturdayTiming, satStartTime: o.satStartTime, satEndTime: o.satEndTime, satFullDayHours: Number(o.satFullDayHours), satMinHalfDayHours: Number(o.satMinHalfDayHours), satGraceMinutes: o.satGraceMinutes,
     };
     const d = diff(before, patch);

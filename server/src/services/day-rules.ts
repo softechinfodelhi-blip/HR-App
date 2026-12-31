@@ -48,7 +48,7 @@ export interface DayInput {
   punches: { sec: number; officeId: string }[];
   /**
    * The approved correction for the date, if any. It supplies the in time, the out time, or both. Minutes after midnight.
-   * A client visit supplies the office's standard out time; a later punch out still counts.
+   * An official visit supplies the office's standard out time; a later punch out still counts.
    */
   correction?: { id: string; inMin: number | null; outMin: number | null; clientVisit?: boolean } | null;
   /** The approved leave covering the date, if any. */
@@ -80,7 +80,7 @@ export interface DayResult {
   leaveType?: LeaveType;
   halfLeave?: boolean;
   holidayName?: string;
-  /** The out time comes from an approved client visit. */
+  /** The out time comes from an approved official visit. */
   clientVisit?: boolean;
 }
 
@@ -171,7 +171,7 @@ export function classifyDay(a: DayInput): DayResult {
     if (half) return open('leave', `Half day leave (${leaveName(half.type)})`, { late: false });
     if (inMin === null) return open('not_in', STATUS_LABEL.not_in, { late: a.nowSec > onTimeUntil });
     if (outMin === null) return open('working', `In since ${clock(inMin)}`);
-    if (!base.late && fullDay()) return open('present', base.clientVisit ? 'Present (client visit)' : STATUS_LABEL.present);
+    if (!base.late && fullDay()) return open('present', base.clientVisit ? 'Present (official visit)' : STATUS_LABEL.present);
     return open('working', `Last punch ${clock(outMin)}`);
   }
 
@@ -182,7 +182,7 @@ export function classifyDay(a: DayInput): DayResult {
   else if (base.workedMin < a.rules.halfDayMin) { engine = 'ABSENT'; paid = 0; label = `Absent (under ${hoursText(a.rules.halfDayMin)} h)`; } // 4.
   else if (base.late) { engine = 'HALF_DAY_LATE'; paid = 0.5; }                                                   // 5. in after the start plus grace (fixed only)
   else if (!fullDay()) { engine = 'HALF_DAY_SHORT'; paid = 0.5; if (!flexible) label = 'Half day (left early)'; } // 6. short of the hours (and, fixed, out before the end)
-  else { engine = 'PRESENT'; paid = 1; if (base.clientVisit) label = 'Present (client visit)'; }                // 7.
+  else { engine = 'PRESENT'; paid = 1; if (base.clientVisit) label = 'Present (official visit)'; }                // 7.
 
   if (!half || engine === 'MISSING_PUNCH' || engine === 'PRESENT') return done(engine, paid, { ...halfExtra, ...(label ? { label } : {}) });
 

@@ -3,7 +3,7 @@ import { Prisma, type Db } from '../db';
 import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { adminUserIds, headUserId, notify } from '../lib/notify';
-import { addDays, dbDate, fmtDate, istToUtc, localDateTime, now, secondsOfDay, today, ymdFromDb, type Ymd } from '../lib/time';
+import { addDays, dbDate, fmtDate, fmtMonth, istToUtc, localDateTime, monthDays, monthOf, now, secondsOfDay, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
 import { recomputeDay, rulesOnDate, standardOutMin, timingsSelect } from './attendance';
 import { dayKind, loadCalendars } from './calendar';
 import { firstAndLast } from './day-rules';
@@ -21,7 +21,7 @@ export interface RequestRow {
   direct?: boolean;
   /** Present on corrections. */
   inTime?: string | null; outTime?: string | null;
-  /** A correction that is a client visit: the client or place, and the punch out when it was sent. */
+  /** A correction that is an official visit: the place or client, and the punch out when it was sent. */
   clientVisit?: boolean; client?: string | null; leftAt?: string | null;
   /** Present on leave. */
   leaveType?: 'CL' | 'PL' | 'UNPAID'; from?: Ymd; to?: Ymd; halfDay?: 'none' | 'first' | 'second'; half?: boolean; days?: number;
@@ -48,7 +48,7 @@ export function correctionRow(c: CorrectionFull, actor: Actor, names: Map<string
   const visit = c.kind === 'client_visit';
   return {
     id: c.id, kind: 'correction', employeeId: e.id, employeeName: e.name, employeeCode: e.code, officeId: e.officeId, officeName: e.office.name,
-    title: `${visit ? 'Client visit' : 'Correction'} · ${fmtDate(date)}`, reason: c.reason,
+    title: `${visit ? 'Official visit' : 'Correction'} · ${fmtDate(date)}`, reason: c.reason,
     detail: visit ? [c.client, c.leftAt && `Left ${clock(c.leftAt)}`, c.claimedOut && `Out counted as ${clock(c.claimedOut)}`].filter(Boolean).join(' · ') : timesText(c.claimedIn, c.claimedOut), status: c.status, createdAt: localDateTime(c.createdAt),
     escalated: c.status === 'pending' && !!c.escalatedAt, fromHead: e.office.headEmployeeId === e.id,
     // Nobody decides their own request: a head's own request can only be decided by the admin.
@@ -71,7 +71,7 @@ function checkTimes(t: TimesInput) {
   if (!t.inTime && !t.outTime) fail(422, 'Enter an in time or an out time.');
   if (t.inTime && t.outTime && t.outTime <= t.inTime) fail(422, 'The out time must be after the in time.');
 }
-/** Today is corrected from tomorrow, once its punches are all in. Only a client visit is sent the same day. */
+/** Today is corrected from tomorrow, once its punches are all in. Only an official visit is sent the same day. */
 export const TODAY_NOT_YET = 'Today can be corrected from tomorrow, once the day is over.';
 /** Said when a day, a leave or work from home is asked for or entered while the profile switch is off. */
 export const NOT_TRACKED = 'Attendance and payroll is switched off for this person.';
@@ -83,6 +83,43 @@ async function checkDate(db: Db, e: { officeId: string; tracked: boolean; joinin
   await assertOpen(db, e.officeId, [date]);
 }
 
+/** The first month with a limit on correction requests. Days before it can be asked for as often as needed. */
+const LIMIT_FROM: Month = '2027-01';
+export interface CorrectionAllowance {
+  month: Month; limit: number; used: number; left: number;
+  /** Why no more can be sent and who to contact. Null while some are left. */
+  blocked: string | null;
+}
+/**
+ * How many corrections a person may still ask for in a month, set per office. Null: no limit.
+ * A request counts in the month of the day it corrects, whenever it is sent. Pending, approved and rejected ones count.
+ * Withdrawn ones, official visits and days a manager corrected directly do not.
+ */
+export async function correctionAllowance(db: Db, employeeId: string, month: Month): Promise<CorrectionAllowance | null> {
+  if (month < LIMIT_FROM) return null;
+  const e = await db.employee.findUniqueOrThrow({
+    where: { id: employeeId },
+    select: { user: { select: { id: true } }, office: { select: { correctionLimit: true, head: { select: { id: true, name: true } } } } },
+  });
+  const limit = e.office.correctionLimit;
+  if (limit === null || !e.user) return null;
+  const days = monthDays(month);
+  const used = await db.correctionRequest.count({
+    where: { employeeId, kind: 'correction', createdById: e.user.id, status: { not: 'cancelled' }, date: { gte: dbDate(days[0]), lte: dbDate(days[days.length - 1]) } },
+  });
+  const left = Math.max(0, limit - used);
+  const contact = e.office.head && e.office.head.id !== employeeId ? `your office head, ${e.office.head.name},` : 'the admin';
+  const why = limit === 0 ? 'Correction requests are switched off for your office.'
+    : `You have used ${limit === 1 ? 'your 1 correction request' : `all ${limit} correction requests`} for ${fmtMonth(month)}.`;
+  return { month, limit, used, left, blocked: left > 0 ? null : `${why} Contact ${contact} directly to have a day corrected.` };
+}
+/** 409 when the month's requests are used up. The employee is locked first, so two requests sent together cannot both take the last one. */
+async function assertAllowance(db: Db, employeeId: string, date: Ymd): Promise<void> {
+  await db.$queryRaw`select id from employees where id = ${employeeId}::uuid for update`;
+  const a = await correctionAllowance(db, employeeId, monthOf(date));
+  if (a?.blocked) fail(409, a.blocked);
+}
+
 /** An employee (or a head, for themselves) asks for a day to be corrected. */
 export async function requestCorrection(db: Db, actor: Actor, input: TimesInput & { date: Ymd }): Promise<CorrectionFull> {
   if (!actor.employeeId) fail(403, 'The admin account has no attendance.');
@@ -90,6 +127,7 @@ export async function requestCorrection(db: Db, actor: Actor, input: TimesInput 
   const e = await db.employee.findUniqueOrThrow({ where: { id: actor.employeeId }, include: { office: { select: { headEmployeeId: true } } } });
   await checkDate(db, e, input.date);
   if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(input.date), status: 'pending' } })) fail(409, 'You already have a request waiting for this day.');
+  await assertAllowance(db, e.id, input.date);
   const c = await db.correctionRequest.create({
     data: { employeeId: e.id, date: dbDate(input.date), claimedIn: input.inTime, claimedOut: input.outTime, reason: input.reason, createdById: actor.userId, createdAt: now() },
     include: correctionInclude,
@@ -103,7 +141,7 @@ const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:
 
 export interface ClientVisitInput { client: string; reason: string; }
 /**
- * An employee punched out to go to a client and goes home from there. Asked for the same day, after the punch out.
+ * Shown as "Official visit": an employee punched out for a client meeting or other office work outside, and goes home from there. Asked for the same day, after the punch out.
  * Once the office head approves, the day's out time counts as the office's standard out time (the Saturday timing
  * on a Saturday; for a flexible office, the first punch plus the full-day hours). The punches are never changed,
  * and a punch in after the start is still late.
@@ -119,19 +157,19 @@ export async function requestClientVisit(db: Db, actor: Actor, input: ClientVisi
   const punches = await db.rawPunch.findMany({ where: { terminalUserId: e.terminalUserId, punchTime: { gte: istToUtc(date), lt: istToUtc(addDays(date, 1)) } }, select: { punchTime: true } });
   const { inSec, outSec } = firstAndLast(punches.map(p => secondsOfDay(p.punchTime)));
   if (inSec === null) fail(422, 'There is no punch in today. Punch in at the terminal when you arrive.');
-  if (outSec === null) fail(422, 'Punch out at the terminal before you leave for the meeting, then send this.');
+  if (outSec === null) fail(422, 'Punch out at the terminal before you leave, then send this.');
   const inMin = Math.floor(inSec / 60); const outMin = Math.floor(outSec / 60);
   const outCounted = standardOutMin(rulesOnDate(e.office, date), inMin);
   if (outMin >= outCounted) fail(422, `You punched out at ${clock(hhmm(outMin))}, which already counts as a full day.`);
   if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(date), status: 'pending' } })) fail(409, 'You already have a request waiting for today.');
-  if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(date), status: 'approved', kind: 'client_visit' } })) fail(409, 'Your client visit for today is already approved.');
+  if (await db.correctionRequest.count({ where: { employeeId: e.id, date: dbDate(date), status: 'approved', kind: 'client_visit' } })) fail(409, 'Your official visit for today is already approved.');
   const c = await db.correctionRequest.create({
     data: { employeeId: e.id, date: dbDate(date), kind: 'client_visit', client: input.client, leftAt: hhmm(outMin), claimedIn: null, claimedOut: hhmm(outCounted), reason: input.reason, createdById: actor.userId, createdAt: now() },
     include: correctionInclude,
   });
-  await audit(db, actor, { action: 'Client visit requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(date)}. ${input.client}. Left ${clock(hhmm(outMin))}, out counted as ${clock(hhmm(outCounted))}`, new: { date, client: input.client, leftAt: hhmm(outMin), outTime: hhmm(outCounted), reason: input.reason } });
+  await audit(db, actor, { action: 'Official visit requested', entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${fmtDate(date)}. ${input.client}. Left ${clock(hhmm(outMin))}, out counted as ${clock(hhmm(outCounted))}`, new: { date, client: input.client, leftAt: hhmm(outMin), outTime: hhmm(outCounted), reason: input.reason } });
   for (const to of await approverUserIds(db, e)) {
-    await notify(db, to, { type: 'client_visit_requested', text: `${e.name} left at ${clock(hhmm(outMin))} for a client visit (${input.client})`, link: '/attendance/corrections', emailBody: `Purpose: ${input.reason}`, request: { id: c.id, kind: 'correction' } });
+    await notify(db, to, { type: 'client_visit_requested', text: `${e.name} left at ${clock(hhmm(outMin))} for an official visit (${input.client})`, link: '/attendance/corrections', emailBody: `Purpose: ${input.reason}`, request: { id: c.id, kind: 'correction' } });
   }
   return c;
 }
@@ -154,7 +192,7 @@ export async function correctDirectly(db: Db, actor: Actor, employeeId: string, 
 export async function loadCorrection(db: Db, id: string): Promise<CorrectionFull | null> {
   return db.correctionRequest.findUnique({ where: { id }, include: correctionInclude });
 }
-const what = (c: CorrectionFull) => `${c.kind === 'client_visit' ? 'client visit on' : 'correction for'} ${fmtDate(ymdFromDb(c.date))}`;
+const what = (c: CorrectionFull) => `${c.kind === 'client_visit' ? 'official visit on' : 'correction for'} ${fmtDate(ymdFromDb(c.date))}`;
 
 export async function decideCorrection(db: Db, actor: Actor, c: CorrectionFull, decision: 'approved' | 'rejected', comment: string) {
   const e = c.employee;
@@ -166,7 +204,7 @@ export async function decideCorrection(db: Db, actor: Actor, c: CorrectionFull, 
   // The status is checked again in the update itself, so two people cannot decide the same request.
   const done = await db.correctionRequest.updateMany({ where: { id: c.id, status: 'pending' }, data: { status: decision, decidedById: actor.userId, decidedAt: now(), comment: comment || null } });
   if (done.count !== 1) fail(409, 'This request has already been decided.');
-  await audit(db, actor, { action: `${c.kind === 'client_visit' ? 'Client visit' : 'Correction'} ${decision}`, entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${what(c)}${comment ? `. Reason: ${comment}` : ''}`, old: { status: 'pending' }, new: { status: decision, comment: comment || null } });
+  await audit(db, actor, { action: `${c.kind === 'client_visit' ? 'Official visit' : 'Correction'} ${decision}`, entity: 'correction_request', entityId: c.id, officeId: e.officeId, detail: `${e.name}, ${what(c)}${comment ? `. Reason: ${comment}` : ''}`, old: { status: 'pending' }, new: { status: decision, comment: comment || null } });
   await notify(db, e.user?.id, { type: 'request_decided', text: `Your ${what(c)} was ${decision}${comment ? `: ${comment}` : ''}`, link: '/me/attendance' });
   return recomputeDay(db, e.id, date);
 }
@@ -209,6 +247,7 @@ export async function cancelCorrection(db: Db, actor: Actor, c: CorrectionFull, 
   if (restore) {
     await assertOpen(db, c.employee.officeId, [ymdFromDb(c.date)]);
     if (await db.correctionRequest.count({ where: { employeeId: c.employeeId, date: c.date, status: 'pending' } })) fail(409, 'You already have a request waiting for this day.');
+    if (c.kind === 'correction') await assertAllowance(db, c.employeeId, ymdFromDb(c.date));
   }
   await db.correctionRequest.update({ where: { id: c.id }, data: { status: to } });
   await audit(db, actor, { action: restore ? 'Request restored' : 'Request cancelled', entity: 'correction_request', entityId: c.id, officeId: c.employee.officeId, detail: `${c.employee.name}, ${what(c)}`, old: { status: from }, new: { status: to } });

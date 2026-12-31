@@ -454,6 +454,11 @@ Leave requests and correction requests share one workflow.
 - Decider: the head of the employee's office. For a head's own request, the admin.
   The admin may decide any request.
 - Approve is one call. Reject needs a comment, which the employee sees.
+- From January 2027 an employee may ask for a set number of corrections a month (`offices.correction_limit`,
+  2 by default, changed by the admin, null for no limit). A request counts in the month of the day it
+  corrects, whenever it is sent. Pending, approved and rejected requests count. Withdrawn requests,
+  official visits and days a manager corrects directly do not. After that the employee is told to
+  contact the office head, who can correct any day directly.
 - Approving a correction writes `manual_days` from the request and rebuilds that day.
 - Undo: `POST /requests/{id}/undo` puts the request back to pending. Allowed for 30 seconds and
   only for the person who decided. Store `decided_at` and compare on the server. The app shows

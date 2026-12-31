@@ -405,7 +405,7 @@ export function Offices() {
   const toast = useToast();
   // `edit` is an office being changed, or 'new' for the Add office drawer.
   const [edit, setEdit] = useState<OfficeSummary | 'new' | null>(null);
-  const blankOffice = { name: '', address: '', attendanceMode: 'fixed' as AttendanceMode, startTime: '09:00', endTime: '18:00', fullDayHours: 9, minHalfDayHours: 4.5, graceMinutes: 0, saturdayOff: 'second_fourth' as SaturdayOff,
+  const blankOffice = { name: '', address: '', attendanceMode: 'fixed' as AttendanceMode, startTime: '09:00', endTime: '18:00', fullDayHours: 9, minHalfDayHours: 4.5, graceMinutes: 0, correctionLimit: 2 as number | null, saturdayOff: 'second_fourth' as SaturdayOff,
     saturdayTiming: 'same' as SaturdayTiming, satStartTime: '09:00', satEndTime: '18:00', satFullDayHours: 9, satMinHalfDayHours: 4.5, satGraceMinutes: 0 };
   const [form, setForm] = useState(blankOffice);
   const saveAct = useAction(async () => {
@@ -430,7 +430,7 @@ export function Offices() {
               <Card key={o.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div><h2 className="font-serif text-xl font-semibold">{o.name}</h2><p className="text-[13px] text-slate">{o.address}</p></div>
-                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, saturdayOff: o.saturdayOff, saturdayTiming: o.saturdayTiming, satStartTime: o.satStartTime, satEndTime: o.satEndTime, satFullDayHours: o.satFullDayHours, satMinHalfDayHours: o.satHalfDayHours, satGraceMinutes: o.satGraceMinutes }); setEdit(o); }}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { setForm({ name: o.name, address: o.address, attendanceMode: o.attendanceMode, startTime: o.startTime, endTime: o.endTime, fullDayHours: o.fullDayHours, minHalfDayHours: o.halfDayHours, graceMinutes: o.graceMinutes, correctionLimit: o.correctionLimit, saturdayOff: o.saturdayOff, saturdayTiming: o.saturdayTiming, satStartTime: o.satStartTime, satEndTime: o.satEndTime, satFullDayHours: o.satFullDayHours, satMinHalfDayHours: o.satHalfDayHours, satGraceMinutes: o.satGraceMinutes }); setEdit(o); }}>Edit</Button>
                 </div>
                 <div className="mt-4 flex items-center gap-4 text-[13px]">
                   <span><span className="font-serif text-2xl font-semibold tnum">{o.headcount}</span> people</span>
@@ -439,6 +439,7 @@ export function Offices() {
                 <p className="mt-2 text-[13px] text-slate">{ruleSummary(o)}</p>
                 <p className="text-[13px] text-slate">Off on {weeklyOffText(o.saturdayOff)}</p>
                 {o.saturday && <p className="text-[13px] text-slate">Working Saturdays: {saturdayText(o)}</p>}
+                <p className="text-[13px] text-slate">Correction requests: {o.correctionLimit === null ? 'no limit' : `${o.correctionLimit} a month per person`}</p>
                 <Field label="Office head" className="mt-4">
                   <select className="input" value={o.headId ?? ''} onChange={e => changeHead(o, e.target.value)}>
                     {!o.headId && <option value="">Choose a head</option>}
@@ -511,6 +512,9 @@ export function Offices() {
               )}
             </div>
           )}
+          <Field label="Correction requests a month, per person" hint="After this many, the person contacts the office head, who can still correct any day. Leave it empty for no limit. Counts days from January 2027.">
+            <input type="number" min={0} max={31} step={1} className="input tnum" placeholder="No limit" value={form.correctionLimit ?? ''} onChange={e => setForm({ ...form, correctionLimit: e.target.value === '' ? null : Number(e.target.value) })} />
+          </Field>
           {saveAct.error && <p className="anim-fade-up text-absent" role="alert">{saveAct.error}</p>}
           <p className="text-[13px] text-slate">A change to the hours, the Saturdays or the Saturday timing applies to every month that is not locked yet, including past ones. Lock past months first if they should keep the old rule.</p>
         </div>

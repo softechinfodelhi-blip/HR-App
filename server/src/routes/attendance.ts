@@ -13,7 +13,7 @@ import { isLocked } from '../services/locks';
 import { assertCanView, canManage } from '../services/permissions';
 import { allOffices } from '../services/reference';
 import { leaveInclude, leaveRow } from '../services/leave';
-import { correctDirectly, correctionInclude, correctionRow, userNames } from '../services/requests';
+import { correctDirectly, correctionAllowance, correctionInclude, correctionRow, userNames } from '../services/requests';
 import { wfhInclude, wfhRow } from '../services/wfh';
 import { officeStats } from './insights';
 import { queueFor } from './requests';
@@ -98,12 +98,13 @@ export function attendanceRoutes(): Router {
     assertCanView(a, e);
     const names = await officeNameMap(prisma);
     const day = (await computeDays(prisma, [e], date, date)).get(e.id)![0];
-    const [punches, requests, leaves, wfhs, locked] = await Promise.all([
+    const [punches, requests, leaves, wfhs, locked, allowance] = await Promise.all([
       e.terminalUserId ? prisma.rawPunch.findMany({ where: { terminalUserId: e.terminalUserId, punchTime: dayBounds(date) }, orderBy: { punchTime: 'asc' }, include: { device: { select: { name: true, officeId: true } } } }) : [],
       prisma.correctionRequest.findMany({ where: { employeeId: e.id, date: dbDate(date) }, include: correctionInclude, orderBy: { createdAt: 'desc' } }),
       prisma.leaveRequest.findMany({ where: { employeeId: e.id, fromDate: { lte: dbDate(date) }, toDate: { gte: dbDate(date) } }, include: leaveInclude, orderBy: { createdAt: 'desc' } }),
       prisma.wfhRequest.findMany({ where: { employeeId: e.id, fromDate: { lte: dbDate(date) }, toDate: { gte: dbDate(date) } }, include: wfhInclude, orderBy: { createdAt: 'desc' } }),
       isLocked(prisma, e.officeId, monthOf(date)),
+      a.employeeId === e.id ? correctionAllowance(prisma, e.id, monthOf(date)) : null,
     ]);
     const who = await userNames(prisma, [...requests.map(c => c.decidedById), ...leaves.map(l => l.decidedById), ...wfhs.map(x => x.decidedById)]);
     const applied = day.correctionId ? requests.find(c => c.id === day.correctionId) : undefined;
@@ -117,6 +118,8 @@ export function attendanceRoutes(): Router {
       requests: [...requests.map(c => correctionRow(c, a, who)), ...leaves.map(l => leaveRow(l, a, who)), ...wfhs.map(x => wfhRow(x, a, who))],
       // Today is corrected from tomorrow, once its punches are all in.
       canCorrect: e.tracked && canManage(a, e) && !locked && date < today() && date >= ymdFromDb(e.joiningDate),
+      // Only on one's own day: how many corrections one may still ask for in its month. Null: no limit.
+      allowance,
       lockedNote: locked ? `${fmtMonth(monthOf(date))} is locked. Figures cannot change.` : null,
     });
   });
@@ -143,14 +146,15 @@ export function meRoutes(): Router {
     if (!a.employeeId) fail(403, 'The admin account has no attendance.');
     const month: Month = parse(zMonth.default(thisMonth()), req.query.month);
     const e = await prisma.employee.findUniqueOrThrow({ where: { id: a.employeeId }, select: empSelect });
-    const [names, days, pending, locked, office] = await Promise.all([
+    const [names, days, pending, locked, office, allowance] = await Promise.all([
       officeNameMap(prisma), computeMonth(prisma, [e], month),
       prisma.correctionRequest.findMany({ where: { employeeId: e.id, status: 'pending' }, select: { date: true } }),
       isLocked(prisma, e.officeId, month),
       prisma.office.findUniqueOrThrow({ where: { id: e.officeId }, select: timingsSelect }),
+      correctionAllowance(prisma, e.id, month),
     ]);
     const list = days.get(e.id)!;
-    res.json({ month, days: list.map(d => toView(d, names)), totals: countDays(list, today()), locked, pendingDates: pending.map(p => ymdFromDb(p.date)), timings: timingsOf(office) });
+    res.json({ month, days: list.map(d => toView(d, names)), totals: countDays(list, today()), locked, pendingDates: pending.map(p => ymdFromDb(p.date)), timings: timingsOf(office), allowance });
   });
 
   return r;

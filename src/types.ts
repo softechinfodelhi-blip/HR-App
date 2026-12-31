@@ -42,6 +42,8 @@ export interface RecentPunch { at: LocalDateTime; employeeId: string | null; nam
 
 export interface Office {
   id: string; number: number; name: string; address: string; attendanceMode: AttendanceMode; startTime: string; endTime: string; fullDayHours: number; halfDayHours: number; graceMinutes: number; saturdayOff: SaturdayOff; headId: string | null;
+  /** Corrections an employee may ask for in a month, from January 2027. Null: no limit. */
+  correctionLimit: number | null;
   /** In force on working Saturdays; null when they follow the weekday rules. */
   saturday: SaturdayTimings | null;
   /** The stored Saturday choice and hours, for the edit form. Kept even while unused. */
@@ -85,7 +87,7 @@ export interface DayView {
   unpaid: number; // 0, 0.5 or 1
   late: boolean; manual: boolean; otherOffice: string | null;
   leaveType?: LeaveType; halfLeave?: boolean; holidayName?: string;
-  /** The out time comes from an approved client visit. */
+  /** The out time comes from an approved official visit. */
   clientVisit?: boolean;
 }
 
@@ -110,7 +112,7 @@ export interface RequestRow {
   /** A correction or work from home a manager entered directly. */
   direct?: boolean;
   inTime?: string | null; outTime?: string | null;
-  /** A correction that is a client visit: the client or place, and the punch out when it was sent. */
+  /** A correction that is an official visit: the place or client, and the punch out when it was sent. */
   clientVisit?: boolean; client?: string | null; leftAt?: string | null;
   leaveType?: LeaveType; from?: Ymd; to?: Ymd; halfDay?: HalfDay; half?: boolean; days?: number;
   /** Approved leave or work from home this person may cancel. */
@@ -147,12 +149,16 @@ export interface RegisterData {
   totals: { present: number; half: number; absent: number; leave: number; missing: number };
   locks: { officeId: string; officeName: string; lockedAt: LocalDateTime | null; lockedByName: string }[];
 }
+/** How many corrections a person may still ask for in a month. `blocked` says why none are left and who to contact. */
+export interface CorrectionAllowance { month: Month; limit: number; used: number; left: number; blocked: string | null; }
 export interface DayDetail {
   employee: { id: string; name: string; code: string; officeId: string; officeName: string };
   day: DayView;
   punches: { time: string; terminalName: string; officeName: string; other: boolean }[];
   manual: { inTime: string | null; outTime: string | null; reason: string; byName: string; at: LocalDateTime | null; clientVisit: boolean; client: string | null } | null;
   requests: RequestRow[]; canCorrect: boolean; lockedNote: string | null;
+  /** Only on one's own day. Null: no limit. */
+  allowance: CorrectionAllowance | null;
 }
 
 export interface PayrollData {
@@ -177,12 +183,13 @@ export interface PayslipListItem { employeeId: string; name: string; code: strin
 
 export interface MyHome {
   employee: EmployeeRow; today: DayView; dayKindLabel: string; time: string;
-  missing: DayView[]; streak: { current: number; best: number }; badges: Badge[];
+  /** `blocked`: the month's correction requests are used up, and who to contact instead. */
+  missing: (DayView & { blocked: string | null })[]; streak: { current: number; best: number }; badges: Badge[];
   balances: Balances; pending: RequestRow[]; nextHoliday: { date: Ymd; name: string } | null;
   latestPayslip: PayslipListItem | null; month: { present: number; half: number; absent: number; leave: number }; firstDays: boolean;
   timings: OfficeTimings;
 }
-export interface MyMonth { month: Month; days: DayView[]; totals: { present: number; half: number; absent: number; leave: number; missing: number }; locked: boolean; pendingDates: Ymd[]; timings: OfficeTimings; }
+export interface MyMonth { month: Month; days: DayView[]; totals: { present: number; half: number; absent: number; leave: number; missing: number }; locked: boolean; pendingDates: Ymd[]; timings: OfficeTimings; allowance: CorrectionAllowance | null; }
 export interface LeavePreview { days: number; ok: boolean; message: string | null; balanceAfter: number | null; balance: number | null; }
 export interface CalendarDay { date: Ymd; holiday: string | null; off: boolean; people: { employeeId: string; name: string; type: LeaveType | 'WFH'; half: boolean; halfDay?: HalfDay; pending: boolean }[]; }
 export interface SearchHit { type: 'person' | 'date' | 'request' | 'payslip' | 'screen'; label: string; sub: string; to: string; }

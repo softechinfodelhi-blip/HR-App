@@ -14,6 +14,7 @@ import { gamificationFor, officeOfTheMonth, officeOnTimeRate } from '../services
 import { balancesOf } from '../services/leave';
 import { assertCanView, resolveOfficeScope } from '../services/permissions';
 import { lockedRuns, officesById } from '../services/reference';
+import { correctionAllowance } from '../services/requests';
 import { queueFor, requestRows } from './requests';
 
 /** Office on-time figures for the board and the stats endpoint. `best` marks the office of the month (last full month). */
@@ -214,13 +215,15 @@ export function insightRoutes(): Router {
     const pendingFix = new Set(requests.filter(x => x.kind === 'correction').flatMap(x => x.dates));
     const runs = await lockedRuns(prisma, [e.officeId], [prev, month]);
     const locked: Record<string, boolean> = { [prev]: runs.some(x => x.month === prev), [month]: runs.some(x => x.month === month) };
+    const missing = days.filter(d => d.status === 'missing' && d.date < date && !pendingFix.has(d.date) && !locked[monthOf(d.date)]);
+    const blocked = new Map(await Promise.all([...new Set(missing.map(d => monthOf(d.date)))].map(async m => [m, (await correctionAllowance(prisma, e.id, m))?.blocked ?? null] as const)));
     const next = [...cal.holidays.entries()].filter(([d]) => d >= date && dayKind(d, cal).kind === 'holiday').sort((x, y) => x[0].localeCompare(y[0]))[0];
     const t = countDays(thisMonthDays, date);
     res.json({
       employee: employeeRow(e, a), today: toView(todayDay, names), time: hhmmOf(now()),
       dayKindLabel: kind.kind === 'working' ? '' : kind.kind === 'holiday' ? kind.name ?? 'Holiday' : kind.name ?? 'Weekly off',
-      // Missing punches the employee can still do something about.
-      missing: days.filter(d => d.status === 'missing' && d.date < date && !pendingFix.has(d.date) && !locked[monthOf(d.date)]).map(d => toView(d, names)),
+      // Missing punches that can still be put right. `blocked`: the month's correction requests are used up, and who to contact instead.
+      missing: missing.map(d => ({ ...toView(d, names), blocked: blocked.get(monthOf(d.date)) ?? null })),
       streak: game.streak, badges: game.badges, balances, pending: requests.filter(x => !x.direct),
       nextHoliday: next ? { date: next[0], name: next[1] } : null,
       latestPayslip: slip ? { employeeId: e.id, name: slip.employeeName, code: slip.employeeCode, month: slip.run.month, net: Number(slip.netSalary), salary: Number(slip.monthlySalary), unpaidDays: Number(slip.unpaidDays) } : null,

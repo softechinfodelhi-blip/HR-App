@@ -77,7 +77,7 @@ enum SaturdayTiming {
   own
 }
 
-/// correction: a missed or wrong punch. client_visit: left for a client meeting and went home from there; the day's out time counts as the office's standard out time.
+/// correction: a missed or wrong punch. client_visit: shown as "Official visit": left for a client meeting or other office work outside and went home from there; the day's out time counts as the office's standard out time.
 enum CorrectionKind {
   correction
   client_visit
@@ -105,6 +105,7 @@ model Office {
   minHalfDayHours Decimal  @default(4.5) @map("min_half_day_hours") @db.Decimal(4, 2)
   saturdayOff     SaturdayOff @default(second_fourth) @map("saturday_off")
   graceMinutes    Int      @default(0) @map("grace_minutes") // a first punch this many minutes after the start is still on time
+  correctionLimit Int?     @default(2) @map("correction_limit") // corrections an employee may ask for in a month, from January 2027. Null: no limit
   // Working Saturdays (every Saturday that is not off): the weekday rules, or their own timing and grace. Same attendance type.
   saturdayTiming     SaturdayTiming @default(same) @map("saturday_timing")
   satStartTime       String   @default("09:00") @map("sat_start_time") @db.VarChar(5)
@@ -281,8 +282,8 @@ model CorrectionRequest {
   claimedIn   String?       @map("claimed_in") @db.VarChar(5) // HH:mm, office time
   claimedOut  String?       @map("claimed_out") @db.VarChar(5)
   kind        CorrectionKind @default(correction)
-  client      String? // client visit: the client or place
-  leftAt      String?       @map("left_at") @db.VarChar(5) // client visit: the punch out when the request was sent, HH:mm
+  client      String? // official visit: the place or client
+  leftAt      String?       @map("left_at") @db.VarChar(5) // official visit: the punch out when the request was sent, HH:mm
   reason      String
   status      RequestStatus @default(pending)
   createdById String?       @map("created_by_id") @db.Uuid // users.id. A head's direct fix is created and decided by the head

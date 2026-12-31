@@ -166,12 +166,12 @@ export function correctionRoutes(): Router {
     const c = await prisma.$transaction(tx => requestCorrection(tx, a, body));
     res.status(201).json(correctionRow(c, a, new Map()));
   });
-  /** POST /corrections/client-visit  { client, reason }  Punched out for a client meeting and going home from there. Today only. */
+  /** POST /corrections/client-visit  { client, reason }  An official visit: punched out for a client meeting or other office work outside, and going home from there. Today only. */
   r.post('/client-visit', requireAuth, async (req, res) => {
     const a = actorOf(req);
     const body = parse(z.object({
-      client: z.string().trim().min(1, 'Write the client or the place.').max(120),
-      reason: z.string().trim().min(1, 'Add the purpose of the meeting.').max(500),
+      client: z.string().trim().min(1, 'Write the place or the client.').max(120),
+      reason: z.string().trim().min(1, 'Add the purpose of the visit.').max(500),
     }), req.body);
     const c = await prisma.$transaction(tx => requestClientVisit(tx, a, body));
     res.status(201).json(correctionRow(c, a, new Map()));
