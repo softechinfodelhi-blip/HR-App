@@ -84,7 +84,7 @@ describe('switched off', () => {
   });
 
   it('earns no leave, and nothing can be asked for or entered', async () => {
-    await creditLeave(prisma, '2026-12', '2026-12-01');
+    await creditLeave(prisma, '2026-12-01');
     expect(await prisma.leaveLedger.count({ where: { employeeId: w.head1.id } })).toBe(0);
     expect(await prisma.leaveLedger.count({ where: { employeeId: w.priya.id } })).toBeGreaterThan(0);
     const off = /switched off for this person/;

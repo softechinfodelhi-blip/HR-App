@@ -100,8 +100,8 @@ export async function createEmployee(db: Db, actor: Actor, input: NewEmployee): 
     include: { user: true },
   });
   if (asHead) await db.office.update({ where: { id: officeId }, data: { headEmployeeId: created.id } });
-  // The balance starts with every monthly share from the joining month to now, instead of waiting for the nightly job.
-  await creditEmployee(db, { id: created.id, joiningDate: created.joiningDate, lastWorkingDate: null }, thisMonth(), today());
+  // Someone added late gets the credits already due since they joined, instead of waiting for the nightly job.
+  await creditEmployee(db, { id: created.id, joiningDate: created.joiningDate, lastWorkingDate: null }, today());
 
   const inviteToken = await sendInvite(db, created.user!, created.name);
   await audit(db, actor, {

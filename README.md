@@ -245,7 +245,7 @@ A failed send is retried every minute, up to 5 times; the reason is kept in `ema
 2. **Admin:** People, **Add employee** for each office head, ticking "Make this person the office head". They get an invite email.
 3. **Each head:** add their employees (name, email, salary, joining date). Everyone gets an invite, valid 72 hours. "Send a new invite" on a profile makes a fresh link.
 4. **Each head:** register the office terminal (section 5.3) and check every employee's Terminal user ID (section 5.4).
-5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month from January (or from the month of joining) to now. Someone added later gets the same catch-up the moment they are added. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
+5. **Leave balances.** When the server first starts, it credits everyone 1/12 of their yearly quota for every month of this year that is already due (from the month of joining). Someone added later gets the same catch-up the moment they are added. People will already have taken leave this year, so each head sets the real figure once: a profile, Leave balance, **Adjust or see entries**.
 6. **Holidays:** Leave, Holidays, add the year's dates.
 
 ## 8. How it works
@@ -266,8 +266,11 @@ Sundays are off. Each office chooses its Saturdays off: the 2nd and 4th (the def
 or none. Office holidays are off. A calendar override wins over both. An approved half-day CL or PL
 lifts a half day to full pay. The office start time, hours and Saturdays off are set per office.
 
-**Leave.** A balance is only ever the sum of the leave ledger. 1/12 of the yearly quota is credited on
-the 1st of each month. On 31 December CL goes to zero and PL carries over up to the cap (30).
+**Leave.** A balance is only ever the sum of the leave ledger. 1/12 of the yearly quota is credited for
+each month on the 1st of the next month (from January 2027; earlier months were credited on their own 1st).
+It can pay for leave in the month before until that month is locked. At year end CL goes to zero and PL
+carries over up to the cap (30); December's credit is added after that, on 1 January, for the new year.
+CL cannot be booked in advance for days in the next year. Nobody is credited after their last working day.
 A request counts working days only and cannot go past the balance.
 
 **Approvals.** An employee's request goes to their office head, a head's own request to the admin.

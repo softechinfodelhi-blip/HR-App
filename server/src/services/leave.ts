@@ -3,7 +3,7 @@ import { Prisma, type Db } from '../db';
 import { audit } from '../lib/audit';
 import { fail } from '../lib/errors';
 import { adminUserIds, notify } from '../lib/notify';
-import { addMonths, dateRange, dbDate, fmtDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthDays, monthOf, now, round2, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
+import { addMonths, dateRange, dbDate, fmtDate, fmtDays, fmtMonth, fmtRange, localDateTime, monthOf, now, round2, today, ymdFromDb, type Month, type Ymd } from '../lib/time';
 import { recomputeDates } from './attendance';
 import { loadCalendar, loadCalendars, workingDates, workingDaysElapsed } from './calendar';
 import type { HalfDay, LeaveType } from './day-rules';
@@ -54,6 +54,12 @@ export interface LeaveInput { type: LeaveType; from: Ymd; to: Ymd; halfDay: Half
 export interface LeavePreview { days: number; ok: boolean; message: string | null; balance: number | null; balanceAfter: number | null; }
 type EmpForLeave = { id: string; officeId: string; tracked: boolean; joiningDate: Date; lastWorkingDate: Date | null };
 
+/** This year's CL lapses on 31 December, so it cannot be spent on days in the next year. Null when the dates are fine. */
+function clPastYearEnd(type: LeaveType, to: Ymd): string | null {
+  const year = to.slice(0, 4);
+  return type === 'CL' && year > today().slice(0, 4) ? `This year's CL lapses on 31 December, so it cannot be used for days in ${year}. Use PL, or ask again in January.` : null;
+}
+
 /** Counts the working days of a request and checks it. Used while the form is filled in, and again on submit. */
 export async function previewLeave(db: Db, e: EmpForLeave, input: LeaveInput): Promise<LeavePreview> {
   const none: LeavePreview = { days: 0, ok: false, message: null, balance: null, balanceAfter: null };
@@ -80,6 +86,8 @@ export async function previewLeave(db: Db, e: EmpForLeave, input: LeaveInput): P
   for (const m of new Set(dateRange(input.from, input.to).map(monthOf))) {
     if (await isLocked(db, e.officeId, m)) return { ...res, ok: false, message: `${fmtMonth(m)} is already locked.` };
   }
+  const lapsed = clPastYearEnd(input.type, input.to);
+  if (lapsed) return { ...res, ok: false, message: lapsed };
   // Paid leave cannot go past the balance. The rest has to be asked for as unpaid leave.
   if (b && days > b.available) {
     return { ...res, ok: false, message: `You have ${fmtDays(Math.max(0, b.available))} of ${input.type} available. Shorten the dates, or ask for the rest as unpaid leave.` };
@@ -126,6 +134,8 @@ const recomputeLeaveDays = (db: Db, l: LeaveFull): Promise<Changed> => recompute
 /** Approval takes the days out of the balance. The balance can never go below zero. */
 async function charge(db: Db, l: LeaveFull, byUserId: string) {
   if (l.type === 'UNPAID') return;
+  const lapsed = clPastYearEnd(l.type, ymdFromDb(l.toDate));
+  if (lapsed) fail(409, lapsed);
   const sums = await ledgerSums(db, l.employeeId);
   const days = Number(l.days);
   if (days > sums[l.type]) fail(409, `${l.employee.name} has only ${fmtDays(Math.max(0, sums[l.type]))} of ${l.type} left. The rest has to be unpaid leave.`);
@@ -228,41 +238,51 @@ export function monthlyShare(quota: number, n: number): number {
   return round2(round2((quota * n) / 12) - round2((quota * (n - 1)) / 12));
 }
 
-/** The quota row for a year. A new year starts with last year's quota, or the defaults. */
+/** The quota row for a year. A missing year takes the nearest earlier quota, then a later one, then the defaults. */
 export async function ensureQuota(db: Db, employeeId: string, year: number) {
   const found = await db.leaveQuota.findUnique({ where: { employeeId_year: { employeeId, year } } });
   if (found) return found;
   const prev = await db.leaveQuota.findFirst({ where: { employeeId, year: { lt: year } }, orderBy: { year: 'desc' } });
+  // Someone added in January who joined in December has a row for the new year only.
+  const near = prev ?? await db.leaveQuota.findFirst({ where: { employeeId, year: { gt: year } }, orderBy: { year: 'asc' } });
   const s = await getSettings(db);
-  return db.leaveQuota.create({ data: { employeeId, year, clPerYear: prev?.clPerYear ?? s.defaultClQuota, plPerYear: prev?.plPerYear ?? s.defaultPlQuota } });
+  return db.leaveQuota.create({ data: { employeeId, year, clPerYear: near?.clPerYear ?? s.defaultClQuota, plPerYear: near?.plPerYear ?? s.defaultPlQuota } });
+}
+
+/** From this month on, a month is credited once it is over. Earlier months were credited on their own 1st. */
+const CREDITED_AFTER_FROM: Month = '2027-01';
+/** The day a month's leave is credited: the 1st of the next month, so January's leave arrives on 1 February. */
+export function creditDate(m: Month): Ymd {
+  return `${m >= CREDITED_AFTER_FROM ? addMonths(m, 1) : m}-01`;
 }
 
 /**
- * One person's monthly credits up to a month: quota / 12 for CL and PL, from the month of joining.
- * A credit is dated the 1st of its month (the joining date for the joining month) and has a unique key,
- * so it is written once however often this runs. Nobody is credited before `asOf` reaches their joining
- * date, or for a month after they left. Called when a person is added, so a new balance is never empty,
- * and every night for everyone.
+ * One person's monthly credits due by `asOf`: quota / 12 for CL and PL, from the month of joining.
+ * Each has a unique key per month, so it is written once however often this runs. It covers the credits
+ * that fall in the calendar year of `asOf`, which from 2028 begins with the December before: that one is
+ * dated 1 January, after the old year's CL has lapsed, and uses the old year's quota.
+ * Nobody is credited before they join, or on a date after their last working day.
+ * Called when a person is added, and every night for everyone.
  */
-export async function creditEmployee(db: Db, e: { id: string; joiningDate: Date; lastWorkingDate: Date | null }, upToMonth: Month, asOf: Ymd = monthDays(upToMonth).at(-1)!): Promise<number> {
-  const year = Number(upToMonth.slice(0, 4));
+export async function creditEmployee(db: Db, e: { id: string; joiningDate: Date; lastWorkingDate: Date | null }, asOf: Ymd): Promise<number> {
   const joined = ymdFromDb(e.joiningDate);
   if (joined > asOf) return 0;
-  const from = creditFromMonth(joined);
-  const start = from > `${year}-01` ? from : `${year}-01`;
-  if (start > upToMonth) return 0;
-  const quota = await ensureQuota(db, e.id, year);
+  const year = Number(asOf.slice(0, 4));
+  await ensureQuota(db, e.id, year); // there from 1 January, before the year's first own credit, so screens show the quota
   const have = new Set((await db.leaveLedger.findMany({ where: { employeeId: e.id, uniqueKey: { startsWith: `credit:${e.id}:` } }, select: { uniqueKey: true } })).map(r => r.uniqueKey));
+  const from = creditFromMonth(joined);
   let written = 0;
-  for (let m = start; m <= upToMonth; m = addMonths(m, 1)) {
-    if (e.lastWorkingDate && ymdFromDb(e.lastWorkingDate) < `${m}-01`) break; // no credit after leaving
-    const n = Number(m.slice(5, 7));
-    const date = joined > `${m}-01` ? joined : `${m}-01`;
+  for (let m = from > `${year - 1}-12` ? from : `${year - 1}-12`; m <= monthOf(asOf); m = addMonths(m, 1)) {
+    const due = creditDate(m);
+    if (due < `${year}-01-01`) continue; // belongs to the closed year
+    if (due > asOf) break;
+    if (e.lastWorkingDate && ymdFromDb(e.lastWorkingDate) < due) break; // no credit after leaving
+    const quota = await ensureQuota(db, e.id, Number(m.slice(0, 4)));
     for (const [type, perYear] of [['CL', Number(quota.clPerYear)], ['PL', Number(quota.plPerYear)]] as const) {
       const key = `credit:${e.id}:${type}:${m}`;
-      const share = monthlyShare(perYear, n);
+      const share = monthlyShare(perYear, Number(m.slice(5, 7)));
       if (have.has(key) || share === 0) continue;
-      await addLedger(db, e.id, type, share, 'credit', m, date, null, key);
+      await addLedger(db, e.id, type, share, 'credit', m, joined > due ? joined : due, null, key);
       written++;
     }
   }
@@ -270,13 +290,13 @@ export async function creditEmployee(db: Db, e: { id: string; joiningDate: Date;
 }
 
 /**
- * The monthly credit for everyone. Run every night: months missed while the server was down
- * (or for someone added late) are caught up, within the leave year.
+ * The monthly credit for everyone. Run every night: credits missed while the server was down
+ * (or for someone added late) are caught up, within the calendar year.
  */
-export async function creditLeave(db: Db, upToMonth: Month, asOf: Ymd = monthDays(upToMonth).at(-1)!): Promise<number> {
+export async function creditLeave(db: Db, asOf: Ymd): Promise<number> {
   const emps = await db.employee.findMany({ where: { status: { not: 'inactive' }, tracked: true, joiningDate: { lte: dbDate(asOf) } }, select: { id: true, joiningDate: true, lastWorkingDate: true } });
   let written = 0;
-  for (const e of emps) written += await creditEmployee(db, e, upToMonth, asOf);
+  for (const e of emps) written += await creditEmployee(db, e, asOf);
   return written;
 }
 

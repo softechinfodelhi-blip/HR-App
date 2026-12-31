@@ -134,7 +134,7 @@ function AddEmployee({ open, onClose, offices, fixedOffice, onAdded }: { open: b
         {noHead && (
           <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-[var(--color-ink)]" checked={f.role === 'head'} onChange={e => set('role', e.target.checked ? 'head' : undefined)} />Make this person the office head<span className="text-[13px] text-slate">(this office has none yet)</span></label>
         )}
-        <p className="text-[13px] text-slate">Leave is credited 1/12 a month, starting with the month of joining, so the balance is ready as soon as the person is added. The employee ID and terminal user ID are assigned for you.</p>
+        <p className="text-[13px] text-slate">Leave is credited 1/12 a month, starting with the month of joining. Each month is added on the 1st of the next month, so a new joiner starts at 0. The employee ID and terminal user ID are assigned for you.</p>
         {act.error && <p className="anim-fade-up text-absent" role="alert">{act.error}</p>}
         <button type="submit" className="hidden" />
       </form>
@@ -329,7 +329,7 @@ function LeaveLedger({ open, onClose, d }: { open: boolean; onClose: () => void;
           {l => (
             <div>
               <div className="mb-2 flex items-baseline justify-between gap-3"><span className="font-semibold">Entries</span><span className="text-[13px] text-slate tnum">CL {fmtNum(l.balances.cl.balance)} · PL {fmtNum(l.balances.pl.balance)}</span></div>
-              {l.items.length === 0 ? <Empty icon="calendar" title="No entries yet" text="The first credit is written when the joining date arrives, then on the 1st of each month." /> : (
+              {l.items.length === 0 ? <Empty icon="calendar" title="No entries yet" text="The first credit is added on the 1st of the month after joining, then on the 1st of each month." /> : (
                 <ul className="divide-y divide-mist rounded-lg border border-mist">
                   {l.items.map(x => (
                     <li key={x.id} className="flex items-start gap-3 px-3 py-2">

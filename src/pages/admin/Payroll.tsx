@@ -372,9 +372,9 @@ export function Organisation() {
                 {[
                   ...officeRuleLines(s.offices),
                   ...workingWeekLines(s.offices),
-                  ['Leave credit', '1/12 of the yearly quota on the 1st of each month, starting with the month of joining.'],
+                  ['Leave credit', '1/12 of the yearly quota for each month, added on the 1st of the next month, starting with the month of joining.'],
                   ['Work from home', 'An approved day counts as present and is paid in full. No punch is needed.'],
-                  ['Year end', `CL lapses. PL carries over, up to ${s.plCarryMax} days.`],
+                  ['Year end', `CL lapses. PL carries over, up to ${s.plCarryMax} days. December's credit is added on 1 January, for the new year.`],
                   ['Escalation', `A request pending ${s.escalateAfterWorkingDays} working days also goes to the admin.`],
                   ['Month lock', 'Each head locks their office. Missing punches block the lock. Only the admin can unlock.'],
                 ].map(([k, t]) => <div key={k} className="flex gap-4 px-4 py-3"><span className="w-32 shrink-0 font-medium">{k}</span><span className="text-slate">{t}</span></div>)}

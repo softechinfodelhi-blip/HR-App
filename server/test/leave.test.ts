@@ -1,9 +1,9 @@
 // Leave: ledger, credit, year end, requests, approval, escalation and notifications.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { prisma } from '../src/db';
+import { Prisma, prisma } from '../src/db';
 import { dbDate, fmtDays, setNow } from '../src/lib/time';
 import { leaveBookkeeping } from '../src/jobs';
-import { closeLeaveYear, creditFromMonth, creditLeave, escalateRequests, ledgerSums, monthlyShare } from '../src/services/leave';
+import { closeLeaveYear, creditDate, creditEmployee, creditFromMonth, creditLeave, escalateRequests, ledgerSums, monthlyShare } from '../src/services/leave';
 import { makeEmployee, resetDb, signIn, world, type Agent } from './helpers';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -51,18 +51,18 @@ describe('monthly credit', () => {
 
   it('writes one credit per person, type and month, dated the 1st, and only once', async () => {
     setNow('2026-01-01T00:00:00Z');
-    expect(await creditLeave(prisma, '2026-01')).toBe(10); // 5 people x CL and PL
-    expect(await creditLeave(prisma, '2026-01')).toBe(0);
+    expect(await creditLeave(prisma, '2026-01-01')).toBe(10); // 5 people x CL and PL
+    expect(await creditLeave(prisma, '2026-01-01')).toBe(0);
     expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 1, PL: 1.5 });
     const row = await prisma.leaveLedger.findFirstOrThrow({ where: { employeeId: w.priya.id, leaveType: 'CL' } });
     expect(row).toMatchObject({ reason: 'credit', ref: '2026-01', createdById: null });
     expect(row.entryDate.toISOString().slice(0, 10)).toBe('2026-01-01');
-    await creditLeave(prisma, '2026-02');
+    await creditLeave(prisma, '2026-02-01');
     expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 2, PL: 3 });
   });
 
   it('catches up months that were missed, within the leave year', async () => {
-    expect(await creditLeave(prisma, '2026-11')).toBe(5 * 2 * 11);
+    expect(await creditLeave(prisma, '2026-11-30')).toBe(5 * 2 * 11);
     expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 11, PL: 16.5 });
   });
 
@@ -70,7 +70,7 @@ describe('monthly credit', () => {
     const late = await makeEmployee(w.o1.id, 'Mid Joiner', { joinDate: '2026-09-15' });
     const first = await makeEmployee(w.o1.id, 'First Joiner', { joinDate: '2026-09-01' });
     await prisma.employee.update({ where: { id: w.aarav.id }, data: { lastWorkingDate: dbDate('2026-03-20') } });
-    await creditLeave(prisma, '2026-11');
+    await creditLeave(prisma, '2026-11-30');
     expect(await ledgerSums(prisma, late.id)).toEqual({ CL: 3, PL: 4.5 }); // September, October and November
     const dates = (await prisma.leaveLedger.findMany({ where: { employeeId: late.id, leaveType: 'CL' }, orderBy: { entryDate: 'asc' } })).map(r => r.entryDate.toISOString().slice(0, 10));
     expect(dates).toEqual(['2026-09-15', '2026-10-01', '2026-11-01']);
@@ -80,16 +80,108 @@ describe('monthly credit', () => {
 
   it('the nightly job does not credit someone before their joining date arrives', async () => {
     const soon = await makeEmployee(w.o1.id, 'Joins Soon', { joinDate: '2026-11-20' });
-    expect(await creditLeave(prisma, '2026-11', '2026-11-10')).toBe(5 * 2 * 11); // everyone else, January to November
+    expect(await creditLeave(prisma, '2026-11-10')).toBe(5 * 2 * 11); // everyone else, January to November
     expect(await ledgerSums(prisma, soon.id)).toEqual({ CL: 0, PL: 0 });
-    expect(await creditLeave(prisma, '2026-11', '2026-11-20')).toBe(2);
+    expect(await creditLeave(prisma, '2026-11-20')).toBe(2);
     expect(await ledgerSums(prisma, soon.id)).toEqual({ CL: 1, PL: 1.5 });
   });
 
   it('uses each person\'s own quota', async () => {
     await prisma.leaveQuota.update({ where: { employeeId_year: { employeeId: w.priya.id, year: 2026 } }, data: { clPerYear: 6, plPerYear: 24 } });
-    await creditLeave(prisma, '2026-02');
+    await creditLeave(prisma, '2026-02-01');
     expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 1, PL: 4 });
+  });
+});
+
+describe('from January 2027 a month is credited on the 1st of the next month', () => {
+  const at = (date: string) => { setNow(`${date}T00:30:00Z`); return leaveBookkeeping(); }; // 06:00 office time
+  const sums = (id: string) => ledgerSums(prisma, id);
+  const quota15 = () => prisma.leaveQuota.updateMany({ data: { clPerYear: 15, plPerYear: 15 } });
+
+  it('changes over without crediting December 2026 twice or January early', async () => {
+    expect([creditDate('2026-12'), creditDate('2027-01'), creditDate('2027-12')]).toEqual(['2026-12-01', '2027-02-01', '2028-01-01']);
+    await quota15();
+    await at('2026-12-31');
+    expect(await sums(w.priya.id)).toEqual({ CL: 15, PL: 15 });
+    await at('2027-01-01');
+    expect(await sums(w.priya.id)).toEqual({ CL: 0, PL: 15 });
+    await at('2027-01-31');
+    expect(await sums(w.priya.id)).toEqual({ CL: 0, PL: 15 });
+    await at('2027-02-01'); await at('2027-02-01');
+    expect(await sums(w.priya.id)).toEqual({ CL: 1.25, PL: 16.25 });
+    expect(await prisma.leaveLedger.findFirstOrThrow({ where: { employeeId: w.priya.id, uniqueKey: `credit:${w.priya.id}:CL:2027-01` } })).toMatchObject({ ref: '2027-01', entryDate: dbDate('2027-02-01') });
+  });
+
+  it('on 1 January 2028 the CL up to November lapses and December\'s credit starts the new year, at the old year\'s quota', async () => {
+    await quota15();
+    await at('2027-12-31');
+    expect(await sums(w.priya.id)).toEqual({ CL: 13.75, PL: 13.75 }); // January to November
+    await prisma.leaveQuota.create({ data: { employeeId: w.priya.id, year: 2028, clPerYear: 24, plPerYear: 24 } });
+    await at('2028-01-01'); await at('2028-01-02');
+    expect(await sums(w.priya.id)).toEqual({ CL: 1.25, PL: 15 });
+    await at('2028-02-01');
+    expect(await sums(w.priya.id)).toEqual({ CL: 3.25, PL: 17 });
+  });
+
+  it('gives the same result when the server was down over the year end', async () => {
+    await quota15();
+    await at('2027-12-15');
+    await at('2028-02-03');
+    expect(await sums(w.priya.id)).toEqual({ CL: 2.5, PL: 16.25 });
+  });
+
+  it('a joiner starts at 0 and gets the full month on the next 1st; a leaver gets nothing after the last day', async () => {
+    const joiner = await makeEmployee(w.o1.id, 'New Joiner', { joinDate: '2027-01-15' });
+    await prisma.employee.update({ where: { id: w.aarav.id }, data: { lastWorkingDate: dbDate('2027-02-28') } });
+    await at('2027-01-15');
+    expect(await sums(joiner.id)).toEqual({ CL: 0, PL: 0 });
+    await at('2027-02-01');
+    expect(await sums(joiner.id)).toEqual({ CL: 1, PL: 1.5 });
+    await at('2027-03-01');
+    expect(await sums(w.aarav.id)).toEqual({ CL: 1, PL: 1.5 }); // January only
+  });
+
+  it('someone who joined in December and is added in January gets December at their own quota', async () => {
+    const e = await makeEmployee(w.o1.id, 'Added Late', { joinDate: '2027-12-10' });
+    await prisma.leaveQuota.deleteMany({ where: { employeeId: e.id } });
+    await prisma.leaveQuota.create({ data: { employeeId: e.id, year: 2028, clPerYear: 24, plPerYear: 6 } });
+    await creditEmployee(prisma, { id: e.id, joiningDate: dbDate('2027-12-10'), lastWorkingDate: null }, '2028-01-05');
+    expect(await sums(e.id)).toEqual({ CL: 2, PL: 0.5 });
+  });
+
+  it('the 1 February credit can pay for leave taken in January, until January is locked', async () => {
+    await at('2027-01-31');
+    let priya = await signIn(w.priya.email);
+    const day = { from: '2027-01-12', to: '2027-01-12' };
+    expect((await apply(priya, day)).status).toBe(422); // no CL yet
+    await at('2027-02-01');
+    priya = await signIn(w.priya.email); const head = await signIn(w.head1.email); // the old sessions have run out
+    const r = await apply(priya, day);
+    expect(r.status).toBe(201);
+    expect((await decide(head, r.body.id)).status).toBe(204);
+    expect(await balance(priya)).toMatchObject({ cl: { balance: 0 } });
+    expect((await dayStatus(head, w.priya.id, '2027-01-12')).status).toBe('leave');
+    await at('2027-03-01');
+    priya = await signIn(w.priya.email);
+    await prisma.payrollRun.create({ data: { officeId: w.o1.id, month: '2027-01', status: 'locked' } });
+    expect((await apply(priya, { from: '2027-01-13', to: '2027-01-13' })).body.message).toMatch(/January 2027 is already locked/);
+  });
+
+  it('this year\'s CL cannot be asked for, or approved, for days in the next year. PL can', async () => {
+    await give(w.priya.id, 5, 5);
+    setNow('2026-12-30T06:30:00Z');
+    const priya = await signIn(w.priya.email); const head = await signIn(w.head1.email);
+    for (const from of ['2026-12-31', '2027-01-05']) {
+      const r = await apply(priya, { from, to: '2027-01-05' });
+      expect(r.status).toBe(422);
+      expect(JSON.stringify(r.body)).toMatch(/cannot be used for days in 2027/);
+    }
+    expect((await apply(priya, { from: '2026-12-31', to: '2026-12-31' })).status).toBe(201);
+    expect((await apply(priya, { type: 'PL', from: '2027-01-06', to: '2027-01-06' })).status).toBe(201);
+    // One that was already waiting when this rule arrived.
+    const old = await prisma.leaveRequest.create({ data: { employeeId: w.priya.id, type: 'CL', fromDate: dbDate('2027-01-05'), toDate: dbDate('2027-01-05'), days: 1, reason: 'x' } });
+    expect((await decide(head, old.id)).status).toBe(409);
+    expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: old.id } })).status).toBe('pending');
   });
 });
 
@@ -105,14 +197,15 @@ describe('year end', () => {
     expect(await closeLeaveYear(prisma, 2026)).toBe(0); // only once
   });
 
-  it('the nightly job on 1 January closes the old year, then credits January with last year\'s quota', async () => {
+  it('the nightly job on 1 January closes the old year, and January itself is not credited yet', async () => {
     await give(w.priya.id, 5, 40);
     await prisma.leaveQuota.update({ where: { employeeId_year: { employeeId: w.priya.id, year: 2026 } }, data: { clPerYear: 6, plPerYear: 24 } });
     setNow('2026-12-31T18:35:00Z'); // 00:05 on 1 Jan 2027, office time
     const r = await leaveBookkeeping();
     expect(r.yearEnd).toBe(2);
-    expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 0.5, PL: 32 }); // 0 + 6/12 and 30 + 24/12
-    expect(await prisma.leaveQuota.findUnique({ where: { employeeId_year: { employeeId: w.priya.id, year: 2027 } } })).toMatchObject({ year: 2027 });
+    expect(await ledgerSums(prisma, w.priya.id)).toEqual({ CL: 0, PL: 30 }); // December 2026 was credited on 1 December
+    expect(r.credits).toBe(0);
+    expect(await prisma.leaveQuota.findUnique({ where: { employeeId_year: { employeeId: w.priya.id, year: 2027 } } })).toMatchObject({ year: 2027, clPerYear: new Prisma.Decimal(6) });
     expect((await leaveBookkeeping())).toEqual({ yearEnd: 0, credits: 0 });
   });
 
@@ -411,7 +504,7 @@ describe('escalation', () => {
 describe('ledger, adjustments and the leave calendar', () => {
   it('a 15-day quota credits 1.25 a month, and an adjustment can be in quarter days', async () => {
     await prisma.leaveQuota.upsert({ where: { employeeId_year: { employeeId: w.priya.id, year: 2026 } }, update: { clPerYear: 15, plPerYear: 15 }, create: { employeeId: w.priya.id, year: 2026, clPerYear: 15, plPerYear: 15 } });
-    await creditLeave(prisma, '2026-03');
+    await creditLeave(prisma, '2026-03-01');
     expect(await ledgerSums(prisma, w.priya.id)).toMatchObject({ CL: 3.75, PL: 3.75 });
     const head = await signIn(w.head1.email);
     const adjust = (days: number) => head.post(`/api/employees/${w.priya.id}/leave-adjustments`).send({ type: 'CL', days, note: 'Quarter day' });
@@ -421,7 +514,7 @@ describe('ledger, adjustments and the leave calendar', () => {
   });
 
   it('shows every entry behind a balance, and an adjustment is audited', async () => {
-    await creditLeave(prisma, '2026-02');
+    await creditLeave(prisma, '2026-02-01');
     const head = await signIn(w.head1.email);
     expect((await head.post(`/api/employees/${w.priya.id}/leave-adjustments`).send({ type: 'PL', days: 4.5, note: 'Carried from the old register' })).status).toBe(204);
     expect((await head.post(`/api/employees/${w.priya.id}/leave-adjustments`).send({ type: 'CL', days: -9, note: 'too much' })).status).toBe(422); // would go below zero

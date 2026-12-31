@@ -434,16 +434,16 @@ counted backwards, skipping offs, holidays and full day leave.
 ## 6. Leave rules
 
 - Types: CL, PL (both paid) and Unpaid.
-- Each employee has a yearly quota per type. 1/12 of it is credited on the 1st of every month by
+- Each employee has a yearly quota per type. 1/12 of it is credited for each month, on the 1st of the next month, by
   a job that inserts `credit` rows into `leave_ledger` (the unique index makes the job safe to rerun).
-  Someone who joins after the 1st gets the first credit on the next 1st.
+  Someone who joins mid-month gets the full credit for that month on the next 1st.
 - Days charged = working days of the employee's office between the two dates. Offs and holidays
   inside the range are free. A half day is 0.5 and only for a single date.
 - Paid leave cannot exceed the balance. Check twice: when applying (balance minus pending) and
   when approving (balance). Unpaid leave has no limit.
 - Approval inserts a negative `leave` row in the ledger. Undo and cancellation remove it.
 - Overlapping pending or approved leave for the same person is rejected.
-- Year end job (31 Dec, after the December credit): CL balance is written off with a `lapse` row,
+- Year end job (00:05 on 1 January, dated 31 Dec, before the December credit is added for the new year): CL balance is written off with a `lapse` row,
   PL above 30 is written off the same way, so PL carries over up to 30.
 - The leave year is the calendar year. Change the job if your year runs April to March.
 
@@ -600,8 +600,8 @@ return this URL and the button switches from printing to downloading by itself.
 | When (IST) | Job |
 | --- | --- |
 | 00:05 daily | Close yesterday in `attendance_days` for everyone |
-| 00:10 on the 1st | Monthly leave credit |
-| 23:30 on 31 Dec | Year end: CL lapse, PL cap at 30 |
+| 00:05 on 1 Jan | Year end: CL lapse, PL cap at 30 |
+| 00:05 on the 1st, after the year end | Leave credit for the month that just ended |
 | Hourly, 9:00 to 19:00 | Escalate requests pending 2 working days |
 | Every minute | Send the email outbox |
 | Every 5 minutes | Mark terminals offline, notify the head if one is silent for 15 minutes in office hours |
