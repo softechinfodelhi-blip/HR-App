@@ -233,7 +233,7 @@ export function MyLeave() {
           </Card>
         )}
       </Load>
-      <p className="mb-5 text-[13px] text-slate">1/12 of your yearly leave is added on the 1st of each month. At year end CL lapses and PL carries over, up to 30 days.</p>
+      <p className="mb-5 text-[13px] text-slate">1/12 of your yearly leave is added for each month, on the 1st of the next month. You can use it for days in the month before too, until that month is locked. At year end CL lapses and PL carries over, up to 30 days.</p>
       <SectionTitle>Requests</SectionTitle>
       <Load q={q} skeleton={<SkeletonRows rows={3} />}>
         {rows => {

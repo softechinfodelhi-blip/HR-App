@@ -80,8 +80,8 @@ ADMS port only (`ADMS_PORT`, default 8081): `GET/POST /iclock/cdata`, `GET /iclo
 6. Today is shown live (`not_in`, `working`) and not judged until the 23:55 finalize. `future` and
    `not_joined` are computed when read and never stored.
 7. Late means the first punch is after 09:00:59 at the office's `start_time` (per office).
-8. The monthly credit includes the joining month only when the joining date is the 1st.
-9. Dec 31 job runs after the Dec credit: CL is written off to 0, PL is capped at `pl_carry_cap`, both as ledger rows.
+8. A month is credited on the 1st of the next month (from January 2027), the joining month included in full.
+9. The year end is written at 00:05 on 1 January, dated 31 December, before the December credit (dated 1 January): CL is written off to 0, PL is capped at `pl_carry_cap`, both as ledger rows.
 10. A month can be locked only after its last day, and the existing "salaries reviewed" step stays as
     a lock condition (the checklist screen has it).
 11. Escalation runs hourly from 09:00 to 19:00 IST; "N working days" counts working days that have fully passed in that office's calendar.
