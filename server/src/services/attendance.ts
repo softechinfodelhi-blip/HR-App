@@ -43,7 +43,7 @@ export const rulesOnDate = (o: OfficeHours & SaturdayHours, date: Ymd): OfficeRu
   return rulesOf(sat ?? o);
 };
 /**
- * The out time a client visit counts as, minutes after midnight: the office end time, or for a flexible office
+ * The out time an official visit counts as, minutes after midnight: the office end time, or for a flexible office
  * the first punch plus the full-day hours. Never past 23:59.
  */
 export function standardOutMin(r: OfficeRules, inMin: number): number {
@@ -164,7 +164,8 @@ function fromRow(r: Row): DayResult {
   const f = r.flags as Partial<DayResult>;
   const paid = Number(r.paidFraction);
   return {
-    date: ymdFromDb(r.date), engine: r.status, paidFraction: paid, closed: true, status: f.status ?? 'present', label: f.label ?? '',
+    date: ymdFromDb(r.date), engine: r.status, paidFraction: paid, closed: true, status: f.status ?? 'present',
+    label: (f.label ?? '').replace('(client visit)', '(official visit)'), // days stored before the feature was renamed
     inTime: r.checkIn ? hhmmOf(r.checkIn) : null, outTime: r.checkOut ? hhmmOf(r.checkOut) : null, workedMin: f.workedMin ?? 0,
     unpaid: 1 - paid, late: !!f.late, manual: r.isManual, correctionId: f.correctionId ?? null, otherOfficeId: f.otherOfficeId ?? null,
     leaveType: f.leaveType, halfLeave: f.halfLeave, holidayName: f.holidayName, ...(f.clientVisit ? { clientVisit: true } : {}),
@@ -289,7 +290,7 @@ export async function alertSilentTerminals(db: Db): Promise<number> {
 export interface DayView {
   date: Ymd; status: DayResult['status']; label: string; inTime: string | null; outTime: string | null; workedMin: number;
   unpaid: number; late: boolean; manual: boolean; otherOffice: string | null; leaveType?: string; halfLeave?: boolean; holidayName?: string;
-  /** The out time comes from an approved client visit. */
+  /** The out time comes from an approved official visit. */
   clientVisit?: boolean;
 }
 export function toView(d: DayResult, officeNames: Map<string, string>): DayView {

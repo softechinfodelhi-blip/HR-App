@@ -82,7 +82,7 @@ paths:
       tags: [Organisation]
       operationId: updateOffice
       description: 'Admin only.'
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, address: { type: string } } } } } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, address: { type: string }, correctionLimit: { type: integer, minimum: 0, maximum: 31, nullable: true, description: 'Corrections an employee may ask for in a month, from January 2027. null = no limit.' } } } } } }
       responses: { '204': { description: 'Saved' }, '403': { $ref: '#/components/responses/Error' } }
   /offices/{officeId}/head:
     parameters: [{ $ref: '#/components/parameters/officeId' }]
@@ -245,6 +245,7 @@ paths:
     post:
       tags: [Requests]
       operationId: requestCorrection
+      description: 'From January 2027 each office limits how many corrections one person may ask for in a month (correctionLimit, 2 by default), counted by the day corrected. 409 with who to contact once they are used up.'
       requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/TimesAndReason' }, { type: object, required: [date], properties: { date: { type: string, format: date } } }] } } } }
       responses: { '201': { description: 'Created', content: { application/json: { schema: { $ref: '#/components/schemas/RequestRow' } } } }, '409': { $ref: '#/components/responses/Error' }, '422': { $ref: '#/components/responses/Error' } }
 
@@ -435,7 +436,7 @@ components:
       properties: { companyName: { type: string }, startTime: { type: string }, fullDayHours: { type: number }, halfDayHours: { type: number }, escalateAfterWorkingDays: { type: integer }, plCarryMax: { type: integer }, defaultClQuota: { type: number }, defaultPlQuota: { type: number } }
     Office:
       type: object
-      properties: { id: { type: string }, name: { type: string }, address: { type: string }, saturdayOff: { type: string, enum: [second_fourth, all, none], description: 'Which Saturdays are off. Sundays are always off.' }, headId: { type: string, nullable: true } }
+      properties: { id: { type: string }, name: { type: string }, address: { type: string }, saturdayOff: { type: string, enum: [second_fourth, all, none], description: 'Which Saturdays are off. Sundays are always off.' }, correctionLimit: { type: integer, nullable: true, description: 'Corrections an employee may ask for in a month, from January 2027. null = no limit.' }, headId: { type: string, nullable: true } }
     TerminalStatus:
       type: object
       properties: { id: { type: string }, officeId: { type: string }, officeName: { type: string }, name: { type: string }, serial: { type: string }, online: { type: boolean }, lastSeen: { $ref: '#/components/schemas/LocalDateTime' }, punchesToday: { type: integer } }

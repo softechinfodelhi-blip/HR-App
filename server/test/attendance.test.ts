@@ -457,7 +457,103 @@ describe('office attendance types', () => {
   });
 });
 
-describe('client visits', () => {
+describe('the monthly limit on correction requests', () => {
+  type Who = Awaited<ReturnType<typeof signIn>>;
+  const ask = (s: Who, date: string) => s.post('/api/corrections').send({ date, outTime: '18:05', reason: 'Forgot to punch out' });
+  const left = async (s: Who, date: string) => (await s.get(`/api/attendance/days/${w.priya.id}/${date}`)).body.allowance;
+  const USED_UP = 'You have used all 2 correction requests for January 2027. Contact your office head, Vikram Singh, directly to have a day corrected.';
+  beforeEach(() => setNow('2027-01-20T06:30:00Z')); // Wed 20 Jan 2027
+
+  it('two a month for every office; the third is refused with who to contact, and the head can still correct the day', async () => {
+    const [priya, head] = [await signIn(w.priya.email), await signIn(w.head1.email)];
+    expect((await head.get('/api/offices')).body[0].correctionLimit).toBe(2);
+    expect(await left(priya, '2027-01-05')).toEqual({ month: '2027-01', limit: 2, used: 0, left: 2, blocked: null });
+    expect((await ask(priya, '2027-01-05')).status).toBe(201);
+    expect(await left(priya, '2027-01-06')).toMatchObject({ used: 1, left: 1, blocked: null });
+    expect((await ask(priya, '2027-01-06')).status).toBe(201);
+    const third = await ask(priya, '2027-01-07');
+    expect(third.status).toBe(409);
+    expect(third.body.message).toBe(USED_UP);
+    expect(await left(priya, '2027-01-07')).toMatchObject({ used: 2, left: 0, blocked: USED_UP });
+    expect((await priya.get('/api/me/attendance?month=2027-01')).body.allowance).toMatchObject({ left: 0, blocked: USED_UP });
+
+    // The head corrects any number of days directly. That is not counted for anyone.
+    for (const d of ['2027-01-07', '2027-01-08', '2027-01-11']) expect((await head.put(`/api/attendance/days/${w.priya.id}/${d}/manual`).send({ inTime: '09:00', outTime: '18:00', reason: 'Told me' })).status).toBe(204);
+    expect(await left(priya, '2027-01-12')).toMatchObject({ used: 2 });
+    expect((await head.get(`/api/attendance/days/${w.priya.id}/2027-01-07`)).body.allowance).toBeNull(); // only shown to the person themselves
+    expect((await ask(await signIn(w.aarav.email), '2027-01-07')).status).toBe(201); // each person has their own
+  });
+
+  it('counts the month of the day corrected, whenever it is asked, and nothing before January 2027', async () => {
+    const priya = await signIn(w.priya.email);
+    for (const d of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) expect((await ask(priya, d)).status).toBe(201);
+    expect(await left(priya, '2026-12-31')).toBeNull();
+    setNow('2027-02-02T06:30:00Z');
+    const later = await signIn(w.priya.email);
+    for (const d of ['2027-01-28', '2027-01-29']) expect((await ask(later, d)).status).toBe(201);
+    expect((await ask(later, '2027-01-27')).status).toBe(409);
+    expect((await ask(later, '2027-02-01')).status).toBe(201); // February is untouched
+  });
+
+  it('a rejected request counts; a withdrawn one does not, and cannot come back once the month is used up', async () => {
+    const [priya, head] = [await signIn(w.priya.email), await signIn(w.head1.email)];
+    const a = await ask(priya, '2027-01-05');
+    expect((await head.post(`/api/requests/${a.body.id}/decision`).send({ decision: 'rejected', comment: 'Not so' })).status).toBe(204);
+    const b = await ask(priya, '2027-01-06');
+    expect((await priya.post(`/api/requests/${b.body.id}/cancel`)).status).toBe(204);
+    expect(await left(priya, '2027-01-07')).toMatchObject({ used: 1, left: 1 });
+    expect((await ask(priya, '2027-01-07')).status).toBe(201);
+    expect((await priya.post(`/api/requests/${b.body.id}/restore`)).status).toBe(409);
+  });
+
+  it('an official visit is not counted, nor stopped by the limit', async () => {
+    const admin = await signIn(w.admin.email);
+    expect((await admin.patch(`/api/offices/${w.o1.id}`).send({ correctionLimit: 1 })).status).toBe(204);
+    setNow('2027-01-20T09:00:00Z');
+    await punch(w.priya, ['2027-01-20 08:58', '2027-01-20 14:00']);
+    const priya = await signIn(w.priya.email);
+    const visit = () => priya.post('/api/corrections/client-visit').send({ client: 'Bank, Karol Bagh', reason: 'Deposit' });
+    const v = await visit();
+    expect(v.status).toBe(201);
+    expect(await left(priya, '2027-01-05')).toMatchObject({ used: 0, left: 1 });
+    expect((await ask(priya, '2027-01-05')).status).toBe(201);
+    expect((await priya.post(`/api/requests/${v.body.id}/cancel`)).status).toBe(204);
+    expect((await visit()).status).toBe(201);
+  });
+
+  it('two requests sent together cannot both take the last one', async () => {
+    const priya = await signIn(w.priya.email);
+    expect((await ask(priya, '2027-01-05')).status).toBe(201);
+    const both = await Promise.all([ask(priya, '2027-01-06'), ask(priya, '2027-01-07')]);
+    expect(both.map(r => r.status).sort()).toEqual([201, 409]);
+  });
+
+  it('the admin sets it per office: 0 stops requests, empty means no limit, and only the admin may', async () => {
+    const [admin, priya, head] = [await signIn(w.admin.email), await signIn(w.priya.email), await signIn(w.head1.email)];
+    const set = (s: Who, correctionLimit: unknown) => s.patch(`/api/offices/${w.o1.id}`).send({ correctionLimit });
+    expect((await set(head, 5)).status).toBe(403);
+    expect((await set(admin, 0)).status).toBe(204);
+    expect((await ask(priya, '2027-01-05')).body.message).toBe('Correction requests are switched off for your office. Contact your office head, Vikram Singh, directly to have a day corrected.');
+    expect((await set(admin, null)).status).toBe(204);
+    for (const d of ['2027-01-05', '2027-01-06', '2027-01-07']) expect((await ask(priya, d)).status).toBe(201);
+    expect(await left(priya, '2027-01-08')).toBeNull();
+    for (const bad of [-1, 1.5, 32, '', '2']) expect((await set(admin, bad)).status).toBe(422);
+    expect((await admin.get('/api/offices')).body.map((o: { correctionLimit: number | null }) => o.correctionLimit)).toEqual([null, 2]); // the other office is unchanged
+    const made = await admin.post('/api/offices').send({ name: 'Office 3' });
+    expect((await admin.get('/api/offices')).body.find((o: { id: string }) => o.id === made.body.id).correctionLimit).toBe(2);
+  });
+
+  it('the home screen says who to contact for a missing punch once the month is used up; a head is sent to the admin', async () => {
+    await punch(w.priya, ['2027-01-07 08:55']);
+    const [priya, head] = [await signIn(w.priya.email), await signIn(w.head1.email)];
+    expect((await priya.get('/api/me/home')).body.missing).toMatchObject([{ date: '2027-01-07', blocked: null }]);
+    for (const d of ['2027-01-05', '2027-01-06']) { await ask(priya, d); await ask(head, d); }
+    expect((await priya.get('/api/me/home')).body.missing).toMatchObject([{ date: '2027-01-07', blocked: USED_UP }]);
+    expect((await ask(head, '2027-01-07')).body.message).toBe('You have used all 2 correction requests for January 2027. Contact the admin directly to have a day corrected.');
+  });
+});
+
+describe('official visits', () => {
   // Tue 10 Nov 2026, 2:30 PM office time.
   beforeEach(() => { setNow('2026-11-10T09:00:00Z'); });
   const send = async (who: { email: string }, body: object = { client: 'Sharma Traders', reason: 'Product demo' }) => {
@@ -470,19 +566,19 @@ describe('client visits', () => {
     const { s: priya, res } = await send(w.priya);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ kind: 'correction', clientVisit: true, client: 'Sharma Traders', leftAt: '14:00', outTime: '18:00', status: 'pending',
-      title: 'Client visit · Tue 10 Nov', detail: 'Sharma Traders · Left 2:00 PM · Out counted as 6:00 PM' });
-    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.head1.userId } })).payload).toMatchObject({ text: 'Priya Nair left at 2:00 PM for a client visit (Sharma Traders)' });
+      title: 'Official visit · Tue 10 Nov', detail: 'Sharma Traders · Left 2:00 PM · Out counted as 6:00 PM' });
+    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.head1.userId } })).payload).toMatchObject({ text: 'Priya Nair left at 2:00 PM for an official visit (Sharma Traders)' });
     // Waiting: the day is judged on the punches alone.
     expect((await priya.get(`/api/attendance/days/${w.priya.id}/2026-11-10`)).body.day).toMatchObject({ outTime: '14:00', manual: false });
 
     const head = await signIn(w.head1.email);
     expect((await head.post(`/api/requests/${res.body.id}/decision`).send({ decision: 'approved' })).status).toBe(204);
     const day = await head.get(`/api/attendance/days/${w.priya.id}/2026-11-10`);
-    expect(day.body.day).toMatchObject({ status: 'present', label: 'Present (client visit)', inTime: '08:58', outTime: '18:00', manual: true, clientVisit: true });
+    expect(day.body.day).toMatchObject({ status: 'present', label: 'Present (official visit)', inTime: '08:58', outTime: '18:00', manual: true, clientVisit: true });
     expect(day.body.manual).toMatchObject({ clientVisit: true, client: 'Sharma Traders', outTime: '18:00', byName: 'Vikram Singh' });
     expect(day.body.punches.map((p: { time: string }) => p.time)).toEqual(['08:58', '14:00']); // the punches are untouched
-    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.priya.userId } })).payload).toMatchObject({ text: 'Your client visit on Tue 10 Nov was approved' });
-    expect(await prisma.auditLog.count({ where: { action: { in: ['Client visit requested', 'Client visit approved'] } } })).toBe(2);
+    expect((await prisma.notification.findFirstOrThrow({ where: { userId: w.priya.userId } })).payload).toMatchObject({ text: 'Your official visit on Tue 10 Nov was approved' });
+    expect(await prisma.auditLog.count({ where: { action: { in: ['Official visit requested', 'Official visit approved'] } } })).toBe(2);
     // The day is closed with the counted out time.
     await finalizeDay(prisma, '2026-11-10');
     expect(await stored(w.priya.id, '2026-11-10')).toMatchObject({ status: 'PRESENT', isManual: true, flags: expect.objectContaining({ clientVisit: true }) });

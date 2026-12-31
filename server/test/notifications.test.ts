@@ -52,6 +52,9 @@ describe('linking old notifications to their requests', () => {
     setNow('2026-11-17T03:30:00Z');
     expect(await escalateRequests(prisma)).toBe(6);
 
+    // That migration knows the feature by its first name, "Client visit", which the old rows carry.
+    await prisma.$executeRaw`update audit_log set action = 'Client visit requested' where action = 'Official visit requested'`;
+    await prisma.$executeRaw`update notifications set payload = jsonb_set(payload, '{text}', to_jsonb(replace(payload->>'text', 'for an official visit', 'for a client visit'))) where type = 'client_visit_requested'`;
     const linked = async () => new Map((await prisma.notification.findMany({ where: { type: { in: Object.keys(ACTION) } } })).map(n => [n.id, n.payload as Payload]));
     const before = await linked();
     expect(before.size).toBe(13); // 7 for the head, 6 escalations for the admin

@@ -25,7 +25,7 @@ Conventions
 | Home `/` (admin and head) | `GET /attendance/today?office=` + **SSE** `GET /live?office=` (replaces polling), `GET /requests/queue?office=`, `GET /me/home` (head's own card), admin: `GET /overview` (office cards: headcount, in today, terminal, on-time rate, office of the month) |
 | People `/people` | `GET /employees?office=&status=&search=`, `POST /employees`, `DELETE /employees/:id` (undo, only while invited), `GET /settings` (default quotas) |
 | Profile `/people/:id` | `GET /employees/:id`, `PATCH /employees/:id` (details, employee code (admin only), terminal user id, **new** last working date), `PUT /employees/:id/quota` (year's CL/PL), `POST /employees/:id/salary`, `POST /employees/:id/invite`, `POST /employees/:id/status`, **new** `POST /employees/:id/tracking` (admin only: "Attendance and payroll" on or off), **new** `GET /employees/:id/ledger`, `POST /employees/:id/leave-adjustments`, `GET /employees/:id/badges` |
-| Offices `/people/offices` (admin) | `GET /offices`, **new** `POST /offices`, `PATCH /offices/:id` (name, address, start time, full day, half day hours), `PUT /offices/:id/head` |
+| Offices `/people/offices` (admin) | `GET /offices`, **new** `POST /offices`, `PATCH /offices/:id` (name, address, start time, full day, half day hours, correction requests a month), `PUT /offices/:id/head` |
 | Register `/attendance` + day drawer | `GET /attendance/register?office=&month=`, `GET /attendance/days/:employeeId/:date` (with raw punches), `PUT /attendance/days/:employeeId/:date/manual` (head's direct fix, stored as a correction approved by the head) |
 | Corrections `/attendance/corrections` | `GET /requests?kind=correction&status=&office=`, `POST /requests/:id/decision`, `POST /requests/:id/undo`, **new** `POST /requests/:id/reverse` (admin) |
 | Terminals `/attendance/terminals` | `GET /devices`, `GET /devices/punches?office=`, **new** `GET /devices/unregistered`, `POST /devices` (register a serial to an office), `PATCH/DELETE /devices/:id`, `GET /punches/unmatched?office=`. "Demo: send one punch" is replaced by `server/scripts/replay-attlog.ts` |
@@ -38,7 +38,8 @@ Conventions
 | Audit log `/settings/audit` | `GET /audit?office=&search=&page=` |
 | My home `/me` | `GET /me/home` (today, missing punches, streak, badges, balances, pending, next holiday, latest payslip) |
 | My attendance `/me/attendance` | `GET /me/attendance?month=` |
-| Correction `/me/correction/:date` | `GET /attendance/days/:me/:date`, `POST /corrections` |
+| Correction `/me/correction/:date` | `GET /attendance/days/:me/:date` (`allowance`: requests left this month), `POST /corrections` (409 once the month's limit is used up) |
+| Official visit `/me/official-visit` | `POST /corrections/client-visit` (first called "Client visit"; the API and the database keep that name) |
 | My leave `/me/leave` | `GET /me/balances`, `GET /me/requests`, `POST /requests/:id/cancel`, `POST /requests/:id/restore` |
 | Apply leave `/me/leave/apply` | `POST /leave/preview`, `POST /leave` |
 | My payslips `/me/payslips`, `/me/payslips/:month` | `GET /me/payslips`, `GET /payslips/:me/:month`, `.../pdf` |

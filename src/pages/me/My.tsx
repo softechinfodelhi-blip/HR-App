@@ -1,4 +1,4 @@
-// Employee screens: my attendance, correction request, client visit, my leave, apply for leave, ask to work from home, my payslips, my profile.
+// Employee screens: my attendance, correction request, official visit, my leave, apply for leave, ask to work from home, my payslips, my profile.
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
@@ -7,7 +7,7 @@ import { useAuth } from '../../auth';
 import { addDays, dow, fmtDate, fmtDateLong, fmtDays, fmtDuration, fmtMoney, fmtMonth, fmtNum, fmtTime, fromMin, monthOf, parts, toMin, todayYmd } from '../../lib/format';
 import { isFlexible, onTimeUntil, rulesOf, timingsOn } from '../../lib/rules';
 import { dayChip, RequestStatus } from '../../shared';
-import type { DayView, HalfDay, LeavePreview, LeaveType, RequestRow } from '../../types';
+import type { CorrectionAllowance, DayView, HalfDay, LeavePreview, LeaveType, RequestRow } from '../../types';
 import { Avatar, Button, Card, cx, Drawer, Empty, errText, Field, Icon, Load, MonthPicker, PageTitle, SectionTitle, Segmented, Skeleton, SkeletonRows, Tag, useAction, useToast } from '../../ui';
 
 const today = todayYmd;
@@ -18,6 +18,9 @@ const FILL: Partial<Record<DayView['status'], string>> = {
   present: 'bg-present/15 text-ink', working: 'bg-present/15 text-ink', half_late: 'bg-half text-white', half_short: 'bg-half text-white',
   absent: 'bg-absent text-white', missing: 'border-2 border-absent text-absent', leave: 'bg-leave text-white', off: 'text-off', holiday: 'text-off', not_joined: 'text-off', wfh: 'border-2 border-present text-present',
 };
+/** "1 of 2 correction requests left for January 2027." Nothing when the office has no limit. */
+const leftText = (a: CorrectionAllowance | null) => (a && !a.blocked ? `${a.left} of ${a.limit} correction ${a.limit === 1 ? 'request' : 'requests'} left for ${fmtMonth(a.month)}.` : null);
+
 export function MyAttendance() {
   const [month, setMonth] = useState(() => monthOf(today()));
   const q = useMyMonth(month);
@@ -71,19 +74,24 @@ export function MyAttendance() {
                     {pick.status === 'half_short' && (tm => <p className="text-slate">{isFlexible(tm)
                       ? `A full day needs ${fmtNum(tm.fullDayHours)} hours between the first and last punch.`
                       : `A full day needs a last punch at ${fmtTime(tm.endTime)} or later, or ${fmtNum(tm.fullDayHours)} hours between the first and last punch.`}</p>)(timingsOn(m.timings, pick.date))}
-                    {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded. Ask for a correction so the day can be counted.</p>}
-                    {pick.clientVisit && <p className="text-slate">Approved client visit. Your out time counts as the office's standard out time.</p>}
+                    {pick.status === 'missing' && <p className="text-slate">Only one punch was recorded.{!m.allowance?.blocked && ' Ask for a correction so the day can be counted.'}</p>}
+                    {pick.clientVisit && <p className="text-slate">Approved official visit. Your out time counts as the office's standard out time.</p>}
                     {m.pendingDates.includes(pick.date)
                       ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">Your correction request for this day is waiting for a decision.</p>
                       : pick.date === t ? ['not_in', 'working', 'present'].includes(pick.status) && !pick.clientVisit && (
                         <div className="space-y-2">
                           <p className="text-[13px] text-slate">If a punch is missed today, ask for a correction tomorrow, once the day is over.</p>
-                          {!!pick.inTime && <Link to="/me/client-visit" className="btn btn-secondary">Out for a client visit</Link>}
+                          {!!pick.inTime && <Link to="/me/official-visit" className="btn btn-secondary">Out for an official visit</Link>}
                         </div>
                       )
-                      : pick.date < t && !m.locked && ['missing', 'absent', 'half_late', 'half_short'].includes(pick.status) && (
-                        <Link to={`/me/correction/${pick.date}`} className="btn btn-secondary">Ask for a correction</Link>
-                      )}
+                      : pick.date < t && !m.locked && ['missing', 'absent', 'half_late', 'half_short'].includes(pick.status) && (m.allowance?.blocked
+                        ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">{m.allowance.blocked}</p>
+                        : (
+                          <div className="space-y-2">
+                            <Link to={`/me/correction/${pick.date}`} className="btn btn-secondary">Ask for a correction</Link>
+                            {m.allowance && <p className="text-[13px] text-slate">{leftText(m.allowance)}</p>}
+                          </div>
+                        ))}
                   </div>
                 )}
               </Drawer>
@@ -125,16 +133,21 @@ export function Correction() {
               <div className="flex flex-wrap items-center gap-2">{dayChip(d.day)}</div>
               <p className="mt-2 text-[13px] text-slate">The terminal recorded: {d.punches.length ? d.punches.map(p => fmtTime(p.time)).join(', ') : 'no punches'}.</p>
             </Card>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Time you came in"><input type="time" className="input" value={f.inTime} onChange={e => setF({ ...f, inTime: e.target.value })} /></Field>
-              <Field label="Time you left"><input type="time" className="input" value={f.outTime} onChange={e => setF({ ...f, outTime: e.target.value })} /></Field>
-            </div>
-            <Field label="What happened" error={act.error} hint="One line is enough. Your office head sees this.">
-              <textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
-            </Field>
-            {d.lockedNote && <p className="text-[13px] text-absent">{d.lockedNote}</p>}
-            {date >= today() && <p className="text-[13px] text-absent">Today can be corrected from tomorrow, once the day is over.</p>}
-            <Button variant="primary" type="submit" state={act.state} disabled={!!d.lockedNote || date >= today()} className="w-full">Send request</Button>
+            {d.allowance?.blocked ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">{d.allowance.blocked}</p> : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Time you came in"><input type="time" className="input" value={f.inTime} onChange={e => setF({ ...f, inTime: e.target.value })} /></Field>
+                  <Field label="Time you left"><input type="time" className="input" value={f.outTime} onChange={e => setF({ ...f, outTime: e.target.value })} /></Field>
+                </div>
+                <Field label="What happened" error={act.error} hint="One line is enough. Your office head sees this.">
+                  <textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
+                </Field>
+                {d.lockedNote && <p className="text-[13px] text-absent">{d.lockedNote}</p>}
+                {date >= today() && <p className="text-[13px] text-absent">Today can be corrected from tomorrow, once the day is over.</p>}
+                <Button variant="primary" type="submit" state={act.state} disabled={!!d.lockedNote || date >= today()} className="w-full">Send request</Button>
+                {d.allowance && <p className="text-center text-[13px] text-slate">{leftText(d.allowance)}</p>}
+              </>
+            )}
           </form>
         )}
       </Load>
@@ -143,10 +156,10 @@ export function Correction() {
 }
 
 /**
- * Punched out to meet a client and going home from there. Today only, after the punch out.
+ * Punched out for a client meeting or other office work outside, and going home from there. Today only, after the punch out.
  * Once the office head approves, the day's out time counts as the office's standard out time.
  */
-export function ClientVisit() {
+export function OfficialVisit() {
   const { user } = useAuth();
   const q = useMyHome();
   const [f, setF] = useState({ client: '', reason: '' });
@@ -157,7 +170,7 @@ export function ClientVisit() {
       <Card className="anim-fade-up p-8 text-center">
         <span className="anim-pop mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-present text-white"><Icon name="check" size={28} /></span>
         <h1 className="mt-4 font-serif text-2xl font-semibold">Note sent</h1>
-        <p className="mt-1 text-slate">{user!.role === 'head' ? 'The admin' : 'Your office head'} will approve it. You will get a notification and an email. Have a good meeting.</p>
+        <p className="mt-1 text-slate">{user!.role === 'head' ? 'The admin' : 'Your office head'} will approve it. You will get a notification and an email.</p>
         <Link to="/me" className="btn btn-primary mt-5">Back to home</Link>
       </Card>
     );
@@ -165,7 +178,7 @@ export function ClientVisit() {
   return (
     <div>
       <Back to="/me" label="Home" />
-      <PageTitle title="Out for a client visit" sub="Going to a client meeting and home from there" />
+      <PageTitle title="Out for an official visit" sub="Going to a client meeting or other office work, and home from there" />
       <Load q={q} skeleton={<SkeletonRows rows={3} />}>
         {h => {
           const d = h.today;
@@ -175,7 +188,7 @@ export function ClientVisit() {
           const waiting = h.pending.some(x => x.kind === 'correction' && x.dates.includes(d.date));
           const blocked = ['off', 'holiday', 'wfh'].includes(d.status) || (d.status === 'leave' && !d.halfLeave) ? 'Today is not a working day at the office, so there is nothing to count.'
             : !d.inTime ? 'There is no punch in today. Punch in at the terminal when you arrive.'
-            : d.clientVisit ? 'Your client visit for today is already approved.'
+            : d.clientVisit ? 'Your official visit for today is already approved.'
             : waiting ? 'You already have a request waiting for today.'
             : null;
           return (
@@ -195,8 +208,8 @@ export function ClientVisit() {
               </Card>
               {blocked ? <p className="rounded-lg border border-mist bg-ivory px-3 py-2 text-[13px]">{blocked}</p> : (
                 <>
-                  <Field label="Client or place"><input className="input" value={f.client} maxLength={120} placeholder="e.g. Sharma Traders, Karol Bagh" onChange={e => setF({ ...f, client: e.target.value })} /></Field>
-                  <Field label="Purpose of the meeting" error={act.error} hint="One line is enough. Your office head sees this.">
+                  <Field label="Place or client"><input className="input" value={f.client} maxLength={120} placeholder="e.g. Bank, Karol Bagh or Sharma Traders" onChange={e => setF({ ...f, client: e.target.value })} /></Field>
+                  <Field label="Purpose of the visit" error={act.error} hint="One line is enough. Your office head sees this.">
                     <textarea rows={3} className={cx('input', act.error && 'invalid')} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} />
                   </Field>
                   {!d.outTime && <p className="text-[13px] text-absent">Punch out at the terminal first, then send this.</p>}
